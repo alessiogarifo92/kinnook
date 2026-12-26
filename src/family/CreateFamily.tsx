@@ -36,7 +36,7 @@ export function CreateFamily() {
         <Field label="Nome della famiglia" name="familyName" maxLength={40} />
         <Field label="Il tuo nome" name="memberName" maxLength={40} autoComplete="given-name" />
         <Field label="Codice di attivazione" name="setupSecret" type="password" />
-        <p className="hint">Il codice lo ha chi ha installato Kinnook. Serve solo per creare la famiglia.</p>
+        <p className="hint">Il codice lo ha chi ha installato Kinnook. Non condividerlo: gli altri entrano con un link di invito.</p>
       </form>
     </Frame>
   )

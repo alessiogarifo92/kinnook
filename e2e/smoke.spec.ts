@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn } from './helpers.ts'
+import { signIn, watchProblems } from './helpers.ts'
 
 const sections = [
   { path: '/', label: 'Oggi', color: '#33415c' },
@@ -10,10 +10,7 @@ const sections = [
 ]
 
 test('the tab bar opens every section', async ({ page }, testInfo) => {
-  const problems: string[] = []
-  page.on('console', (message) => message.type() === 'error' && problems.push(message.text()))
-  page.on('pageerror', (error) => problems.push(error.message))
-
+  const problems = watchProblems(page)
   await signIn(page)
   await page.goto('/')
   for (const { path, label, color } of sections) {
@@ -27,7 +24,7 @@ test('the tab bar opens every section', async ({ page }, testInfo) => {
     // Screenshots for the manual check.
     await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${label.toLowerCase()}.png` })
   }
-  expect(problems).toEqual([])
+  problems.expectNone()
 })
 
 test('a section address opens directly', async ({ page }) => {
@@ -76,6 +73,26 @@ test('a deploy is visible at once: revalidated HTML, hashed assets', async ({ re
     expect(res.headers()['cache-control']).toBe('no-cache')
     expect(await res.text()).toMatch(/src="\/assets\/index-[\w-]{8,}\.js"/)
   }
+})
+
+test('every page is served with the security headers', async ({ request }) => {
+  for (const path of ['/', '/entra', '/manifest.webmanifest']) {
+    const headers = (await request.get(path)).headers()
+    expect(headers['content-security-policy']).toContain("default-src 'self'")
+    expect(headers['content-security-policy']).toContain("frame-ancestors 'none'")
+    expect(headers['referrer-policy']).toBe('no-referrer')
+    expect(headers['x-content-type-options']).toBe('nosniff')
+    expect(headers['strict-transport-security']).toContain('max-age=')
+  }
+})
+
+test('the browser enforces the Content-Security-Policy', async ({ page }) => {
+  await page.goto('/')
+  const color = await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<p id="probe" style="color: rgb(1, 2, 3)">x</p>')
+    return getComputedStyle(document.querySelector('#probe')!).color
+  })
+  expect(color).not.toBe('rgb(1, 2, 3)')
 })
 
 test('the manifest and its icons are served', async ({ page, request }) => {

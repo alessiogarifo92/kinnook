@@ -8,25 +8,24 @@ import { api } from '../lib/api.ts'
 import type { Member } from '../lib/me.ts'
 import { ShareLink } from './ShareLink.tsx'
 
-type RecoverableMember = Omit<Member, 'removed'>
-type RecoverableFamily = { id: string; name: string; members: RecoverableMember[] }
+type RecoverableFamily = { id: string; name: string; members: Member[] }
 
-/** Way back in when no phone of a family is connected any more: setup secret, member, new link. */
+/** Way back in when no phone of a family is connected any more: recovery secret, member, new link. */
 export function Recovery() {
   const { busy, error, run } = useAction()
-  const [found, setFound] = useState<{ setupSecret: string; families: RecoverableFamily[] } | null>(null)
-  const [chosen, setChosen] = useState<{ familyId: string; member: RecoverableMember } | null>(null)
+  const [found, setFound] = useState<{ recoverySecret: string; families: RecoverableFamily[] } | null>(null)
+  const [chosen, setChosen] = useState<{ familyId: string; member: Member } | null>(null)
   const [token, setToken] = useState<string | null>(null)
 
   function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
-    const setupSecret = String(new FormData(e.currentTarget).get('setupSecret'))
+    const recoverySecret = String(new FormData(e.currentTarget).get('recoverySecret'))
     void run(async () => {
       const { families } = await api<{ families: RecoverableFamily[] }>('/recovery', {
         method: 'POST',
-        body: { setupSecret },
+        body: { recoverySecret },
       })
-      setFound({ setupSecret, families })
+      setFound({ recoverySecret, families })
     })
   }
 
@@ -40,7 +39,7 @@ export function Recovery() {
 
   if (found) {
     const createLink = async () => {
-      const body = { setupSecret: found.setupSecret, familyId: chosen!.familyId, memberId: chosen!.member.id }
+      const body = { recoverySecret: found.recoverySecret, familyId: chosen!.familyId, memberId: chosen!.member.id }
       setToken((await api<{ token: string }>('/recovery/link', { method: 'POST', body })).token)
     }
     return (
@@ -62,7 +61,7 @@ export function Recovery() {
               {family.members.map((member) => (
                 <MemberChip
                   key={member.id}
-                  member={member}
+                  member={member.removed ? { ...member, name: `${member.name} (fuori dalla famiglia)` } : member}
                   selected={chosen?.member.id === member.id}
                   onToggle={() => setChosen({ familyId: family.id, member })}
                 />
@@ -70,6 +69,7 @@ export function Recovery() {
             </div>
           </section>
         ))}
+        {chosen?.member.removed && <p className="hint">Con il nuovo link {chosen.member.name} torna in famiglia.</p>}
       </Frame>
     )
   }
@@ -86,10 +86,12 @@ export function Recovery() {
       }
     >
       <h2>Nessun telefono è più collegato?</h2>
-      <p>Se qualcuno in famiglia usa ancora Kinnook, chiedi a lui un link. Altrimenti serve il codice di attivazione.</p>
+      <p>Se qualcuno in famiglia usa ancora Kinnook, chiedi a lui un link. Altrimenti serve il codice di recupero.</p>
       <form id="recovery" onSubmit={submit}>
-        <Field label="Codice di attivazione" name="setupSecret" type="password" />
-        <p className="hint">Il codice lo ha chi ha installato Kinnook.</p>
+        <Field label="Codice di recupero" name="recoverySecret" type="password" />
+        <p className="hint">
+          È diverso dal codice di attivazione. Lo ha chi ha installato Kinnook, e non va condiviso: apre ogni famiglia.
+        </p>
       </form>
     </Frame>
   )

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../app/App.tsx'
+import { navigate } from '../app/router.tsx'
 import { failure, luca, me, offline, signedOut, stubApi } from '../test/api.ts'
 
 const token = 'a'.repeat(43)
@@ -70,7 +71,84 @@ describe('from an opened link', () => {
     routes['POST /join'] = failure(410, 'invite_used')
     open(`#${token}`)
     await screen.findByRole('heading', { name: 'Ti invita la famiglia Rossi' })
+    type('Il tuo nome', 'Luca')
     tapJoin()
+    expect((await screen.findByRole('alert')).textContent).toMatch(/già stato usato.*link per rientrare/)
+
+    // Another link can be pasted, the name is still there and the old message goes away.
+    type('Link di invito', 'b'.repeat(43))
+    await screen.findByRole('heading', { name: 'Ti invita la famiglia Rossi' })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText<HTMLInputElement>('Il tuo nome').value).toBe('Luca')
+  })
+})
+
+describe('when joining fails', () => {
+  const heading = { name: 'Ti invita la famiglia Rossi' }
+
+  it('forgets the message when the link changes, also in the address', async () => {
+    routes['POST /join'] = failure(400, 'invalid_name')
+    open(`#${token}`)
+    await screen.findByRole('heading', heading)
+    tapJoin()
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Scrivi tutti i nomi/)
+    act(() => navigate(`/entra#${'b'.repeat(43)}`))
+    await screen.findByRole('heading', heading)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('goes on when only the answer was lost', async () => {
+    routes['POST /join'] = () => {
+      routes['GET /me'] = { ...me, member: luca }
+      return offline()
+    }
+    open(`#${token}`)
+    await screen.findByRole('heading', heading)
+    tapJoin()
+    expect(await screen.findByText('Sezione in arrivo')).toBeTruthy()
+  })
+
+  it('goes on at the second tap when the connection was lost for longer', async () => {
+    routes['POST /join'] = offline
+    routes['GET /me'] = offline
+    open(`#${token}`)
+    await screen.findByRole('heading', heading)
+    tapJoin()
+    expect((await screen.findByRole('alert')).textContent).toMatch(/senza connessione/)
+    routes['POST /join'] = failure(410, 'invite_used')
+    routes['GET /me'] = { ...me, member: luca }
+    tapJoin()
+    expect(await screen.findByText('Sezione in arrivo')).toBeTruthy()
+  })
+
+  it('does not take the old session of the device for a success', async () => {
+    routes['GET /me'] = me
+    routes['POST /join'] = failure(429, 'too_many_attempts')
+    open(`#${token}`)
+    await screen.findByRole('heading', heading)
+    tapJoin()
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Troppi tentativi/)
+    expect(window.location.pathname).toBe('/entra')
+  })
+})
+
+describe('an invite already used, on a device that is in a family', () => {
+  beforeEach(() => {
+    routes['GET /me'] = me
+    routes['POST /join/preview'] = failure(410, 'invite_used')
+  })
+
+  it('says so when it was opened, and leads to Oggi', async () => {
+    open(`#${token}`)
+    expect(await screen.findByRole('heading', { name: 'Sei già in famiglia' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Vai a Oggi' }))
+    expect(await screen.findByText('Sezione in arrivo')).toBeTruthy()
+  })
+
+  it('is an ordinary error when it was pasted', async () => {
+    open()
+    type('Link di invito', token)
     expect((await screen.findByRole('alert')).textContent).toMatch(/già stato usato/)
   })
 })
@@ -102,6 +180,7 @@ it('lets an existing member back in and offers to log out the other devices', as
   open(`#${token}`)
   await screen.findByRole('heading', { name: 'Rientra nella famiglia Rossi' })
   expect(screen.queryByLabelText('Il tuo nome')).toBeNull()
+  expect(screen.getByText(/rientrato con un tuo link.*nuovo link/)).toBeTruthy()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Disconnetti gli altri miei telefoni' }))
   tapJoin('Entra come Luca')
   await screen.findByText('Sezione in arrivo')
@@ -128,6 +207,14 @@ describe('install first, then paste', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copia link' }))
     expect(await screen.findByText('Link copiato.')).toBeTruthy()
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/entra#${token}`)
+  })
+
+  it('points to the received message when the link cannot be copied, as this page does not show it', async () => {
+    setDevice('iPhone', false)
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+    open(`#${token}`)
+    fireEvent.click(screen.getByRole('button', { name: 'Copia link' }))
+    expect(await screen.findByText(/Copialo dal messaggio/)).toBeTruthy()
   })
 
   it('is said on Android with its own words', () => {

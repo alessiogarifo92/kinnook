@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from '../app/App.tsx'
-import { failure, me, noContent, offline, signedOut, stubApi } from '../test/api.ts'
+import { failure, luca, marta, me, noContent, offline, signedOut, stubApi } from '../test/api.ts'
 
 const token = 'a'.repeat(43)
 const invite = { token, expiresAt: '2026-01-08T00:00:00.000Z' }
@@ -110,6 +110,12 @@ describe('family page', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/senza connessione/)
   })
 
+  it('says that a removal cancels the unused links', async () => {
+    await open('/famiglia/m2', { 'GET /me': me })
+    tap('Togli dalla famiglia')
+    expect(screen.getByText(/link di invito non ancora usati.*creane di nuovi/)).toBeTruthy()
+  })
+
   it('logs out only after a confirmation', async () => {
     const calls = await open('/famiglia', { 'GET /me': me, 'POST /logout': noContent })
     tap('Esci da questo telefono')
@@ -158,7 +164,7 @@ describe('member page', () => {
 })
 
 describe('recovery', () => {
-  const families = [{ id: 'f1', name: 'Rossi', members: [{ id: 'm1', name: 'Marta', color: '#B03A2E' }] }]
+  const families = [{ id: 'f1', name: 'Rossi', members: [marta, { ...luca, removed: true }] }]
 
   it('gives a link for the chosen member', async () => {
     const calls = await open('/recupero', {
@@ -166,21 +172,30 @@ describe('recovery', () => {
       'POST /recovery': { families },
       'POST /recovery/link': invite,
     })
-    type('Codice di attivazione', 'segreto')
+    type('Codice di recupero', 'segreto')
     tap('Continua')
     fireEvent.click(await screen.findByRole('button', { name: 'Marta', pressed: false }))
     tap('Crea link per rientrare')
     expect(await linkShown()).toContain(token)
     expect(calls).toContainEqual({
       route: 'POST /recovery/link',
-      body: { setupSecret: 'segreto', familyId: 'f1', memberId: 'm1' },
+      body: { recoverySecret: 'segreto', familyId: 'f1', memberId: 'm1' },
     })
     tap('Entra su questo telefono')
     expect(window.location.pathname + window.location.hash).toBe(`/entra#${token}`)
   })
 
+  it('marks who was removed and says that they come back', async () => {
+    await open('/recupero', { 'GET /me': signedOut, 'POST /recovery': { families } })
+    tap('Continua')
+    fireEvent.click(await screen.findByRole('button', { name: 'Luca (fuori dalla famiglia)' }))
+    expect(screen.getByText(/Luca torna in famiglia/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Marta' }))
+    expect(screen.queryByText(/torna in famiglia/)).toBeNull()
+  })
+
   it('explains a wrong code and an empty installation', async () => {
-    const routes: Routes = { 'GET /me': signedOut, 'POST /recovery': failure(403, 'wrong_setup_secret') }
+    const routes: Routes = { 'GET /me': signedOut, 'POST /recovery': failure(403, 'wrong_recovery_secret') }
     await open('/recupero', routes)
     tap('Continua')
     expect((await screen.findByRole('alert')).textContent).toMatch(/non è giusto/)

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { signIn, useOwnAddress } from './helpers.ts'
+import { signIn, useOwnAddress, watchProblems } from './helpers.ts'
 
 // Screenshots for the manual check.
 const shot = (page: Page, testInfo: TestInfo, name: string) =>
@@ -34,6 +34,7 @@ test('create a family, invite, join from another phone', async ({ page, browser,
   const other = await browser.newContext(testInfo.project.use)
   await useOwnAddress(other)
   const phone = await other.newPage()
+  const problems = watchProblems(phone)
   const requests: string[] = []
   phone.on('request', (request) => requests.push(request.url()))
   await phone.goto(link)
@@ -51,9 +52,14 @@ test('create a family, invite, join from another phone', async ({ page, browser,
   await phone.getByRole('link', { name: 'La tua famiglia' }).tap()
   await expect(phone.getByRole('listitem')).toHaveText(['MMarta', 'LLucaTu'])
 
+  // No error so far, with the policies of public/_headers in force.
+  await expect(phone.locator('.member-avatar').first()).toHaveCSS('background-color', 'rgb(176, 58, 46)')
+  problems.expectNone()
+
+  await phone.goto('/')
   await phone.goto(link)
-  await expect(phone.getByRole('alert')).toContainText('già stato usato')
-  await shot(phone, testInfo, 'entra-link-usato')
+  await expect(phone.getByRole('heading', { name: 'Sei già in famiglia' })).toBeVisible()
+  await shot(phone, testInfo, 'entra-gia-in-famiglia')
 
   // Marta sees Luca and removes him: his phone is logged out.
   await page.goto('/famiglia')
@@ -65,7 +71,11 @@ test('create a family, invite, join from another phone', async ({ page, browser,
   await page.getByRole('button', { name: 'Sì, togli Luca' }).tap()
   await expect(page.getByRole('listitem')).toHaveText(['MMartaTu'])
   await phone.goto('/')
-  await expect(phone.getByRole('button', { name: 'Ho un invito' })).toBeVisible()
+  await expect(phone.getByRole('alert')).toContainText('non è più collegato alla famiglia')
+  await shot(phone, testInfo, 'benvenuto-scollegato')
+  await phone.goto(link)
+  await expect(phone.getByRole('alert')).toContainText('già stato usato')
+  await shot(phone, testInfo, 'entra-link-usato')
   await other.close()
 })
 
@@ -91,17 +101,17 @@ test('come back with a pasted re-join link and log out the other phone', async (
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'Ho un invito' })).toBeVisible()
 
-  // Log out of the last phone, then recover with the setup secret.
+  // Log out of the last phone, then recover with the recovery secret.
   await phone.goto('/famiglia')
   await phone.getByRole('button', { name: 'Esci da questo telefono' }).tap()
   await shot(phone, testInfo, 'esci-conferma')
   await phone.getByRole('button', { name: 'Sì, esci' }).tap()
   await phone.getByRole('button', { name: 'Nessuno riesce più a entrare?' }).tap()
-  await phone.getByLabel('Codice di attivazione').fill(process.env.SETUP_SECRET!)
+  await phone.getByLabel('Codice di recupero').fill(process.env.RECOVERY_SECRET!)
   await shot(phone, testInfo, 'recupero')
   await phone.getByRole('button', { name: 'Continua' }).tap()
   // The local database keeps the families of earlier runs: the newest Marta is not necessarily the last one.
-  await phone.getByRole('button', { name: 'Marta' }).first().tap()
+  await phone.getByRole('button', { name: 'Marta', exact: true }).first().tap()
   await phone.getByRole('button', { name: 'Crea link per rientrare' }).tap()
   await phone.getByRole('button', { name: 'Entra su questo telefono' }).tap()
   await phone.getByRole('button', { name: 'Entra come Marta' }).tap()
@@ -117,6 +127,15 @@ test('a missing connection is explained', async ({ page }, testInfo) => {
   await page.unroute('**/api/me')
   await page.getByRole('button', { name: 'Riprova' }).tap()
   await expect(page.getByRole('button', { name: 'Ho un invito' })).toBeVisible()
+})
+
+test('a connected phone opens without a connection', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'La tua famiglia' })).toBeVisible()
+  await page.route('**/api/me', (route) => route.abort('internetdisconnected'))
+  await page.goto('/famiglia')
+  await expect(page.getByRole('listitem')).toHaveText(['MMartaTu'])
 })
 
 test('the public screens fit a 320px phone', async ({ page }) => {

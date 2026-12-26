@@ -11,26 +11,42 @@ async function newInvite() {
   return { token, hash: await hashToken(token), expiresAt: new Date(Date.now() + INVITE_MS).toISOString() }
 }
 
-/** An invite for a new person. */
-export async function invitePerson(db: D1Database, familyId: string) {
-  const { token, hash, expiresAt } = await newInvite()
-  await db
-    .prepare('INSERT INTO invites (token_hash, family_id, expires_at) VALUES (?, ?, ?)')
-    .bind(hash, familyId, expiresAt)
-    .run()
-  return { token, expiresAt }
-}
-
-/** A link that signs one more device in as an existing member. */
-export async function inviteDevice(db: D1Database, familyId: string, memberId: string) {
+/**
+ * Creates an invite in the name of a session: for a new person, or with `memberId` for one more device of that member.
+ * It reads the session again while inserting, so a member removed in the meantime leaves no invite behind.
+ */
+export async function createInvite(db: D1Database, sessionHash: string, memberId: string | null) {
   const { token, hash, expiresAt } = await newInvite()
   const { meta } = await db
     .prepare(
-      `INSERT INTO invites (token_hash, family_id, member_id, expires_at)
-       SELECT ?, family_id, id, ? FROM members WHERE family_id = ? AND id = ? AND removed_at IS NULL`,
+      `INSERT INTO invites (token_hash, family_id, member_id, created_by, creator_lineage, expires_at)
+       SELECT ?1, s.family_id, ?2, s.member_id, s.lineage, ?3
+       FROM sessions s JOIN members creator ON creator.family_id = s.family_id AND creator.id = s.member_id
+       WHERE s.token_hash = ?4 AND creator.removed_at IS NULL AND (?2 IS NULL OR EXISTS (
+         SELECT 1 FROM members m WHERE m.family_id = s.family_id AND m.id = ?2 AND m.removed_at IS NULL
+       ))`,
     )
-    .bind(hash, expiresAt, familyId, memberId)
+    .bind(hash, memberId, expiresAt, sessionHash)
     .run()
-  if (meta.changes === 0) throw apiError(404, 'member_not_found')
+  if (meta.changes === 0) {
+    const session = await db.prepare('SELECT 1 FROM sessions WHERE token_hash = ?').bind(sessionHash).first()
+    throw session ? apiError(404, 'member_not_found') : apiError(401, 'signed_out')
+  }
+  return { token, expiresAt }
+}
+
+/** Creates a link for a member without any session, and takes the member back into the family if they were removed. */
+export async function createRecoveryInvite(db: D1Database, familyId: string, memberId: string) {
+  const { token, hash, expiresAt } = await newInvite()
+  const [, created] = await db.batch([
+    db.prepare('UPDATE members SET removed_at = NULL WHERE family_id = ? AND id = ?').bind(familyId, memberId),
+    db
+      .prepare(
+        `INSERT INTO invites (token_hash, family_id, member_id, expires_at)
+         SELECT ?, family_id, id, ? FROM members WHERE family_id = ? AND id = ?`,
+      )
+      .bind(hash, expiresAt, familyId, memberId),
+  ])
+  if (created!.meta.changes === 0) throw apiError(404, 'member_not_found')
   return { token, expiresAt }
 }

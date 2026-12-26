@@ -49,7 +49,7 @@ function Shell() {
       case 'error':
         return <Unavailable error={session.error} />
       case 'out':
-        return first === 'crea-famiglia' ? <CreateFamily /> : <Welcome />
+        return first === 'crea-famiglia' ? <CreateFamily /> : <Welcome ended={session.ended} />
       case 'in':
         if (first === 'famiglia') return <Family segments={segments} />
         return section ? <section.Screen segments={segments} /> : <NotFound />
@@ -69,7 +69,7 @@ function Unavailable({ error }: { error: unknown }) {
   const { refresh } = useSession()
   const { busy, run } = useAction()
   return (
-    <Frame title="Kinnook" primary={<PrimaryButton busy={busy} onClick={() => void run(refresh)}>Riprova</PrimaryButton>}>
+    <Frame title="Kinnook" primary={<PrimaryButton busy={busy} onClick={() => void run(async () => void (await refresh()))}>Riprova</PrimaryButton>}>
       <p role="alert">{errorMessage(error)}</p>
     </Frame>
   )

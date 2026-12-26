@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "npm run db:migrate && vite --port 5173 --strictPort",
     "build": "vite build",
-    "preview": "npm run db:migrate && vite preview --port 4173 --strictPort",
+    "preview": "npm run db:migrate && vite preview",
     "db:migrate": "wrangler d1 migrations apply DB --local -y",
     "types": "wrangler types",
     "typecheck": "npm run types && tsc -b",

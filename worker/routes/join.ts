@@ -19,6 +19,9 @@ type Invite = {
   color: string
 }
 
+/** Lineage of the session an invite opens (see migrations/0003_session_lineage.sql). */
+const LINEAGE = `CASE WHEN member_id <> created_by THEN json_insert(creator_lineage, '$[#]', created_by) ELSE creator_lineage END`
+
 /** Reads an invite without redeeming it, or explains why it cannot be used. */
 async function readInvite(db: D1Database, hash: string) {
   const invite = await db
@@ -57,6 +60,7 @@ join.post('/', async (c) => {
 
   const now = new Date().toISOString()
   const session = await newSession(c)
+  const logOutOthers = body.logOutOthers === true ? 1 : 0
   const newMemberId = crypto.randomUUID()
   const usable = `FROM invites WHERE ${USABLE_INVITE}`
 
@@ -75,15 +79,25 @@ join.post('/', async (c) => {
          LIMIT 1
        ) ${usable} AND member_id IS NULL`,
     ).bind(invite, now, newMemberId, name, JSON.stringify(MEMBER_COLORS)),
-    // The session this device had is replaced; the member's other devices go only if asked.
+    // The session this device had is replaced. Only if asked, the member's other devices go too, with the sessions they
+    // may have opened as somebody else. The new session is not there yet, so its own lineage does not matter.
     DB.prepare(
       `DELETE FROM sessions WHERE EXISTS (SELECT 1 ${usable}) AND (
-         token_hash = ?3 OR (?4 AND (family_id, member_id) IN (SELECT family_id, member_id ${usable}))
+         token_hash = ?3 OR (?4 AND EXISTS (
+           SELECT 1 ${usable} AND family_id = sessions.family_id AND (
+             member_id = sessions.member_id OR member_id IN (SELECT value FROM json_each(sessions.lineage))
+           )
+         ))
        )`,
-    ).bind(invite, now, await currentSessionHash(c), body.logOutOthers === true ? 1 : 0),
+    ).bind(invite, now, await currentSessionHash(c), logOutOthers),
+    // Links that whoever held those devices may have prepared go with them.
     DB.prepare(
-      `INSERT INTO sessions (token_hash, family_id, member_id, last_seen_at, expires_at)
-       SELECT ?3, family_id, coalesce(member_id, ?4), ?5, ?6 ${usable}`,
+      `DELETE FROM invites WHERE ?3 AND used_at IS NULL AND token_hash <> ?1
+       AND family_id IN (SELECT family_id ${usable} AND member_id IS NOT NULL)`,
+    ).bind(invite, now, logOutOthers),
+    DB.prepare(
+      `INSERT INTO sessions (token_hash, family_id, member_id, last_seen_at, expires_at, lineage)
+       SELECT ?3, family_id, coalesce(member_id, ?4), ?5, ?6, ${LINEAGE} ${usable}`,
     ).bind(invite, now, session.hash, newMemberId, session.lastSeenAt, session.expiresAt),
     DB.prepare(
       `UPDATE invites SET used_at = ?2 WHERE ${USABLE_INVITE} RETURNING family_id, coalesce(member_id, ?3) AS member_id`,

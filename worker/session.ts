@@ -37,7 +37,7 @@ export async function newSession(c: Context) {
 export const currentSessionHash = (c: Context) => hashToken(getCookie(c, COOKIE) ?? '')
 
 export async function endSession(c: Context<SessionEnv>) {
-  await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await currentSessionHash(c)).run()
+  await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(c.get('sessionHash')).run()
   deleteCookie(c, COOKIE, cookieOptions(c))
 }
 
@@ -66,6 +66,7 @@ export const requireSession = defineMiddleware<SessionEnv>(async (c, next) => {
 
   c.set('familyId', session.family_id)
   c.set('memberId', session.member_id)
+  c.set('sessionHash', hash)
   await next()
 })
 

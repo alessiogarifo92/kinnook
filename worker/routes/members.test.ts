@@ -12,7 +12,6 @@ it('removes a member softly: sessions, calendar link and pending links stop work
   const tablet = await signIn(luca)
   await env.DB.prepare('UPDATE members SET ics_token_hash = ? WHERE id = ?').bind(crypto.randomUUID(), luca.memberId).run()
   const rejoin = await invite(ours, luca.memberId)
-  const own = await invite(ours, ours.memberId)
 
   expect((await remove(ours, luca.memberId)).status).toBe(204)
 
@@ -20,7 +19,6 @@ it('removes a member softly: sessions, calendar link and pending links stop work
   const row = await env.DB.prepare('SELECT name, ics_token_hash, removed_at FROM members WHERE id = ?').bind(luca.memberId).first()
   expect(row).toEqual({ name: 'Luca', ics_token_hash: null, removed_at: expect.any(String) })
   expect((await call('/join', { method: 'POST', body: { token: rejoin } })).status).toBe(404)
-  expect((await call('/join', { method: 'POST', body: { token: own } })).status).toBe(200)
 })
 
 it('does not remove a member twice, an unknown one, or yourself', async () => {

@@ -7,7 +7,7 @@ import { useCopyLink } from './useCopyLink.ts'
  * lost for the app: whoever opens the link must install first and paste the link there.
  */
 export function InstallFirst({ token }: { token: string | null }) {
-  const { message, copy } = useCopyLink(token ?? '')
+  const { message, copy } = useCopyLink(token ?? '', 'Copialo dal messaggio che hai ricevuto.')
   return (
     <section className="notice">
       <h2>Prima installa, poi incolla</h2>

@@ -4,7 +4,7 @@ import app from '../index.ts'
 import { hashToken } from '../lib/tokens.ts'
 import { call, ORIGIN } from '../test/families.ts'
 
-const body = { setupSecret: 'test-setup-secret', familyName: ' Famiglia  Rossi ', memberName: 'Marta' }
+const body = { setupSecret: 'test-setup-secret-0123456789', familyName: ' Famiglia  Rossi ', memberName: 'Marta' }
 const countFamilies = () => env.DB.prepare('SELECT count(*) AS n FROM families').first<number>('n')
 
 it('creates the family with its first member and signs the device in', async () => {
@@ -29,7 +29,8 @@ it('creates the family with its first member and signs the device in', async () 
 })
 
 it.each([
-  ['a wrong secret', { setupSecret: 'test-setup-secreT' }, 403, 'wrong_setup_secret'],
+  ['a wrong secret', { setupSecret: 'test-setup-secret-012345678X' }, 403, 'wrong_setup_secret'],
+  ['the recovery secret', { setupSecret: 'test-recovery-secret-0123456789' }, 403, 'wrong_setup_secret'],
   ['no secret', { setupSecret: undefined }, 403, 'wrong_setup_secret'],
   ['a secret that is not text', { setupSecret: { a: 1 } }, 403, 'wrong_setup_secret'],
   ['a blank family name', { familyName: '  ' }, 400, 'invalid_name'],
@@ -44,10 +45,10 @@ it.each([
   expect(await countFamilies()).toBe(before)
 })
 
-it.each([undefined, ''])('refuses everyone when the secret of the Worker is %o', async (SETUP_SECRET) => {
+it.each([undefined, '', 'only-23-characters-long'])('refuses everyone when the secret of the Worker is %o', async (SETUP_SECRET) => {
   const res = await app.request(
     `${ORIGIN}/api/families`,
-    { method: 'POST', headers: { Origin: ORIGIN }, body: JSON.stringify({ ...body, setupSecret: '' }) },
+    { method: 'POST', headers: { Origin: ORIGIN }, body: JSON.stringify({ ...body, setupSecret: SETUP_SECRET ?? '' }) },
     { ...env, SETUP_SECRET },
   )
   expect(res.status).toBe(503)
@@ -60,16 +61,13 @@ it.each(['not json', '[]', 'null', '"text"'])('refuses the body %s', async (raw)
   expect(await res.json()).toEqual({ error: 'invalid_body' })
 })
 
-it('stops guessing the secret after ten attempts, on both setup routes', async () => {
+it('stops guessing the secret after ten attempts', async () => {
   const headers = { 'CF-Connecting-IP': '192.0.2.10' }
   const wrong = { ...body, setupSecret: 'guess' }
   for (let i = 0; i < 10; i++) {
-    const path = i % 2 ? '/families' : '/recovery'
-    expect((await call(path, { method: 'POST', body: wrong, headers })).status).toBe(403)
+    expect((await call('/families', { method: 'POST', body: wrong, headers })).status).toBe(403)
   }
-  for (const path of ['/families', '/recovery', '/recovery/link']) {
-    const res = await call(path, { method: 'POST', body: { ...body, familyId: 'x', memberId: 'x' }, headers })
-    expect(res.status).toBe(429)
-    expect(await res.json()).toEqual({ error: 'too_many_attempts' })
-  }
+  const res = await call('/families', { method: 'POST', body, headers })
+  expect(res.status).toBe(429)
+  expect(await res.json()).toEqual({ error: 'too_many_attempts' })
 })

@@ -8,3 +8,32 @@ export type Me = {
   /** Everyone, in order of arrival. Removed members are still here because old expenses and events name them. */
   members: Member[]
 }
+
+const KEY = 'kinnook.me'
+
+// The last answer of `GET /me` stays on the device, so that the app opens without a connection. Storage can be full or
+// switched off; then the app only loses that.
+
+export function saveMe(me: Me) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(me))
+  } catch {
+    // See above.
+  }
+}
+
+export function savedMe(): Me | null {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? 'null') as Me | null
+  } catch {
+    return null
+  }
+}
+
+export function forgetMe() {
+  try {
+    localStorage.removeItem(KEY)
+  } catch {
+    // See above.
+  }
+}

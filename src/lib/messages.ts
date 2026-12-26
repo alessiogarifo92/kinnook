@@ -2,14 +2,16 @@ import { ApiError } from './api.ts'
 
 const messages = new Map([
   ['offline', 'Sei senza connessione. Controlla la rete e riprova.'],
-  ['signed_out', 'Questo telefono non è più collegato alla famiglia. Chiedi un nuovo link.'],
+  ['signed_out', 'Questo telefono non è più collegato alla famiglia. Per rientrare chiedi un nuovo link a chi ne fa parte.'],
   ['too_many_attempts', 'Troppi tentativi. Riprova tra un quarto d’ora.'],
   ['invalid_name', 'Scrivi tutti i nomi, al massimo 40 lettere ciascuno.'],
   ['wrong_setup_secret', 'Il codice di attivazione non è giusto.'],
   ['setup_disabled', 'Il codice di attivazione non è configurato su questo sito.'],
+  ['wrong_recovery_secret', 'Il codice di recupero non è giusto.'],
+  ['recovery_disabled', 'Il codice di recupero non è configurato su questo sito.'],
   ['invite_not_found', 'Questo link non è valido. Controlla di averlo copiato tutto, o chiedine uno nuovo.'],
   ['invite_expired', 'Questo link è scaduto. Chiedine uno nuovo a chi è già in famiglia.'],
-  ['invite_used', 'Questo link è già stato usato. Chiedine uno nuovo a chi è già in famiglia.'],
+  ['invite_used', 'Questo link è già stato usato. Se eri tu, chiedi in famiglia un link per rientrare; altrimenti un nuovo invito.'],
   ['member_not_found', 'Questa persona non è più in famiglia.'],
 ])
 

@@ -5,12 +5,14 @@ import { defineConfig, devices } from '@playwright/test'
 // `PW_IPHONE_BROWSER=chromium npm run test:e2e`: same viewport and touch, not the same engine.
 const iphoneBrowser = process.env.PW_IPHONE_BROWSER === 'chromium' ? 'chromium' : 'webkit'
 
-// The Worker under test and e2e/helpers.ts must agree on the setup secret. Wrangler prefers .dev.vars to the
-// environment, so a local one is used when it exists; CI needs no repository secret.
+// The Worker under test and the specs must agree on the secrets. Wrangler prefers .dev.vars to the environment, so a
+// local one is used when it exists; CI needs no repository secrets.
 if (existsSync('.dev.vars')) process.loadEnvFile('.dev.vars')
-process.env.SETUP_SECRET ||= 'e2e-setup-secret'
+process.env.SETUP_SECRET ||= 'e2e-setup-secret-0123456789'
+process.env.RECOVERY_SECRET ||= 'e2e-recovery-secret-0123456789'
 
-const baseURL = 'http://localhost:4173'
+// vite.config.ts serves the preview on the same port.
+const baseURL = `http://localhost:${process.env.E2E_PORT || 4173}`
 
 export default defineConfig({
   testDir: 'e2e',

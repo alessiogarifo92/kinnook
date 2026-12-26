@@ -7,5 +7,6 @@ window.matchMedia = () => ({ matches: false }) as MediaQueryList
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  localStorage.clear()
   window.history.replaceState(null, '', '/')
 })

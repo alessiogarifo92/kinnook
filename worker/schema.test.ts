@@ -58,6 +58,7 @@ describe('family isolation', () => {
   const crossFamilyRows: [string, Row][] = [
     ['sessions', { token_hash: 't', family_id: 'f1', member_id: 'm2', last_seen_at: NOW, expires_at: NOW }],
     ['invites', { token_hash: 't', family_id: 'f1', member_id: 'm2', expires_at: NOW }],
+    ['invites', { token_hash: 't', family_id: 'f1', created_by: 'm2', expires_at: NOW }],
     ['items', { family_id: 'f1', id: 'i1', name: 'Milk', added_by: 'm2', updated_at: NOW }],
     ['event_members', { family_id: 'f1', event_id: 'e1', member_id: 'm2' }],
     ['event_members', { family_id: 'f1', event_id: 'e2', member_id: 'm1' }],

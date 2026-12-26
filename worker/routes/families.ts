@@ -2,8 +2,8 @@ import { Hono } from 'hono'
 import type { AppEnv } from '../env.ts'
 import { readBody, readName } from '../lib/input.ts'
 import { loadMe, MEMBER_COLORS } from '../members.ts'
+import { requireSecret } from '../secrets.ts'
 import { newSession } from '../session.ts'
-import { requireSetupSecret } from '../setup-secret.ts'
 
 export const families = new Hono<AppEnv>()
 
@@ -11,7 +11,7 @@ families.post('/', async (c) => {
   const body = await readBody(c)
   const familyName = readName(body.familyName)
   const memberName = readName(body.memberName)
-  await requireSetupSecret(c, body.setupSecret)
+  await requireSecret(c, 'setup', body.setupSecret)
 
   const { DB } = c.env
   const familyId = crypto.randomUUID()

@@ -44,19 +44,29 @@ function useInvite(token: string | null) {
   }
 
   const { invite, error } = read && read.token === token ? read : {}
-  return { invite, error, retry }
+  /** The token turned out to be unusable after it had been read. */
+  const reject = (error: unknown) => token && setRead({ token, error })
+
+  return { invite, error, retry, reject }
 }
 
 export function Join() {
-  const { session, signIn } = useSession()
+  const { session, signIn, refresh } = useSession()
   const hash = useHash()
   const [pasted, setPasted] = useState('')
   const [tapped, setTapped] = useState(false)
   // A pasted link wins over the one in the address, which may be the used one that made the user paste.
   const source = pasted.trim() || hash
   const token = readInviteToken(source)
-  const { invite, error: inviteError, retry } = useInvite(token)
-  const { busy, error: joinError, run } = useAction()
+  const { invite, error: inviteError, retry, reject } = useInvite(token)
+  const { busy, error: joinError, run, clearError } = useAction()
+
+  // What went wrong with one link says nothing about the next.
+  const [lastToken, setLastToken] = useState(token)
+  if (token !== lastToken) {
+    setLastToken(token)
+    clearError()
+  }
 
   let problem = joinError
   if (inviteError) problem = errorMessage(inviteError)
@@ -71,11 +81,31 @@ export function Join() {
     const body = invite.member
       ? { token, logOutOthers: form.has('logOutOthers') }
       : { token, name: form.get('name') }
+    const before = session.status === 'in' ? session.me.member.id : null
     void run(async () => {
-      const me = await api<Me>('/join', { method: 'POST', body })
-      signIn(me)
+      try {
+        signIn(await api<Me>('/join', { method: 'POST', body }))
+      } catch (error) {
+        // The answer may have been lost after the invite was redeemed: then this device is somebody new.
+        const me = await refresh()
+        if (!me || me.member.id === before) {
+          if (!isInviteError(error)) throw error
+          reject(error)
+          return
+        }
+      }
       navigate('/', { replace: true })
     })
+  }
+
+  if (session.status === 'in' && !pasted && inviteError instanceof ApiError && inviteError.code === 'invite_used') {
+    return (
+      <Frame title="Entra" primary={<PrimaryButton onClick={() => navigate('/', { replace: true })}>Vai a Oggi</PrimaryButton>}>
+        <h2>Sei già in famiglia</h2>
+        <p>Questo link è già stato usato e non ti serve più. Su questo telefono sei:</p>
+        <MemberChip member={session.me.member} />
+      </Frame>
+    )
   }
 
   const member = invite?.member
@@ -115,6 +145,7 @@ export function Join() {
           <Field
             label="Link di invito"
             value={pasted}
+            readOnly={busy}
             onChange={(e) => {
               setPasted(e.currentTarget.value)
               setTapped(false)
@@ -124,10 +155,16 @@ export function Join() {
           />
         )}
         {member ? (
-          <label className="check">
-            <input type="checkbox" name="logOutOthers" />
-            Disconnetti gli altri miei telefoni
-          </label>
+          <>
+            <label className="check">
+              <input type="checkbox" name="logOutOthers" />
+              Disconnetti gli altri miei telefoni
+            </label>
+            <p className="hint">
+              Utile se ne hai perso uno. Chi è rientrato con un tuo link avrà bisogno di un nuovo link, e gli inviti della
+              famiglia non ancora usati smettono di funzionare.
+            </p>
+          </>
         ) : (
           <Field label="Il tuo nome" name="name" maxLength={40} autoComplete="given-name" />
         )}

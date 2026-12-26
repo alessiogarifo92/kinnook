@@ -9,7 +9,7 @@ Run every command from the repository root.
 
 ```sh
 npm ci
-cp .dev.vars.example .dev.vars   # then choose your own SETUP_SECRET
+cp .dev.vars.example .dev.vars   # then choose your own secrets
 npm run dev        # applies the migrations, then serves app and API on http://localhost:5173
 ```
 
@@ -23,8 +23,9 @@ npm run dev        # applies the migrations, then serves app and API on http://l
 
 The smoke needs the browsers once: `npx playwright install chromium webkit`. Where only Chromium is available, use
 `PW_IPHONE_BROWSER=chromium npm run test:e2e`: the iPhone project then keeps its viewport but not the Safari engine.
-Screenshots land in `test-results/screens/`. The browser tests use the `SETUP_SECRET` of `.dev.vars`, or a test value
-when there is none, so CI needs no repository secret.
+Screenshots land in `test-results/screens/`. The browser tests use the secrets of `.dev.vars`, or test values
+when there is none, so CI needs no repository secrets. `E2E_PORT=4183 npm run test:e2e` serves them on another port, to
+run them in two checkouts at once.
 
 ## Layout
 
@@ -50,6 +51,14 @@ when there is none, so CI needs no repository secret.
 `wrangler.jsonc` defines production (`kinnook`) and `preview` (`kinnook-preview`), each with its own D1 database.
 The all-zero database ids are placeholders until the databases exist. Nothing is deployed yet.
 
-Each environment needs the secret `SETUP_SECRET`, a long random value that whoever runs the installation keeps. It is
-asked to create a family and, at `/recupero`, to make a link for a member when no phone of the family is connected any
-more. Without it both are refused.
+Each environment needs two secrets, long random values that whoever runs the installation keeps and does not share.
+They must differ and have at least 24 characters; a missing or shorter one turns off what it protects,
+and recovery is off while the two are equal.
+
+| Secret | Asked for |
+| --- | --- |
+| `SETUP_SECRET` | Creating a family |
+| `RECOVERY_SECRET` | `/recupero`: a link for any member of any family, also one that was removed, when nobody can let them back in |
+
+`public/_headers` sends a strict Content-Security-Policy: no inline scripts, no `style` attributes in markup, nothing
+from other hosts. Styles set from code (React's `style`) are fine.

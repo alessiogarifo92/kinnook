@@ -9,8 +9,8 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  // Set with `wrangler secret put`; locally it comes from .dev.vars (see .dev.vars.example).
-  "secrets": { "required": ["SETUP_SECRET"] },
+  // Set with `wrangler secret put`; locally they come from .dev.vars (see .dev.vars.example).
+  "secrets": { "required": ["SETUP_SECRET", "RECOVERY_SECRET"] },
   // The all-zero ids are placeholders: local development ignores them. Replace each one with the id
   // printed by `wrangler d1 create <database_name>` once Cloudflare access is granted.
   "d1_databases": [
@@ -25,7 +25,7 @@
     // Hosted preview: its own Worker ("kinnook-preview") and its own database.
     "preview": {
       // Not inherited from the top level.
-      "secrets": { "required": ["SETUP_SECRET"] },
+      "secrets": { "required": ["SETUP_SECRET", "RECOVERY_SECRET"] },
       "d1_databases": [
         {
           "binding": "DB",

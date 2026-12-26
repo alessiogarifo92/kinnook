@@ -11,21 +11,24 @@ members.delete('/:id', async (c) => {
   if (id === c.get('memberId')) throw apiError(409, 'cannot_remove_yourself')
 
   const { DB } = c.env
-  // Checking again that who removes is still active keeps two members from removing each other at the same moment.
+  const now = new Date().toISOString()
+  // True only when the first statement below has just removed the member.
+  const justRemoved = 'EXISTS (SELECT 1 FROM members WHERE family_id = ?1 AND id = ?2 AND removed_at = ?3)'
   const [removed] = await DB.batch([
+    // Reading the session again keeps two members from removing each other at the same moment.
     DB.prepare(
-      `UPDATE members SET removed_at = ?1, ics_token_hash = NULL
-       WHERE family_id = ?2 AND id = ?3 AND removed_at IS NULL AND EXISTS (
-         SELECT 1 FROM members WHERE family_id = ?2 AND id = ?4 AND removed_at IS NULL
+      `UPDATE members SET removed_at = ?3, ics_token_hash = NULL
+       WHERE family_id = ?1 AND id = ?2 AND removed_at IS NULL AND EXISTS (
+         SELECT 1 FROM sessions WHERE token_hash = ?4
        )`,
-    ).bind(new Date().toISOString(), familyId, id, c.get('memberId')),
-    ...['DELETE FROM sessions WHERE', 'DELETE FROM invites WHERE used_at IS NULL AND'].map((sql) =>
-      DB.prepare(
-        `${sql} (family_id, member_id) IN (
-           SELECT family_id, id FROM members WHERE family_id = ? AND id = ? AND removed_at IS NOT NULL
-         )`,
-      ).bind(familyId, id),
-    ),
+    ).bind(familyId, id, now, c.get('sessionHash')),
+    // Their own sessions and those they may have opened as somebody else, except the one that is removing them.
+    DB.prepare(
+      `DELETE FROM sessions WHERE family_id = ?1 AND token_hash <> ?4 AND ${justRemoved}
+       AND (member_id = ?2 OR EXISTS (SELECT 1 FROM json_each(lineage) WHERE value = ?2))`,
+    ).bind(familyId, id, now, c.get('sessionHash')),
+    // They may have kept any link that is still unused.
+    DB.prepare(`DELETE FROM invites WHERE family_id = ?1 AND used_at IS NULL AND ${justRemoved}`).bind(familyId, id, now),
   ])
   if (removed!.meta.changes === 0) throw apiError(404, 'member_not_found')
   return c.body(null, 204)

@@ -16,8 +16,8 @@
 All tables except `families` carry `family_id`; ids are random strings; times are UTC ISO-8601; all-day dates are `YYYY-MM-DD`.
 - families(id, name, currency='EUR', timezone='Europe/Rome', ics_token_hash)
 - members(id, family_id, name, color, removed_at)
-- sessions(token_hash, member_id, family_id, last_seen_at, expires_at)
-- invites(token_hash, family_id, member_id NULL, expires_at, used_at)
+- sessions(token_hash, member_id, family_id, last_seen_at, expires_at, lineage)
+- invites(token_hash, family_id, member_id NULL, created_by NULL, creator_lineage, expires_at, used_at)
 - items(id, family_id, name, qty, aisle, added_by, done_at, deleted_at, updated_at)
 - events(id, family_id, title, start, end, all_day, repeat NULL|daily|weekly|monthly|yearly, repeat_until, place)
 - event_members(family_id, event_id, member_id)
@@ -25,11 +25,11 @@ All tables except `families` carry `family_id`; ids are random strings; times ar
 - expense_shares(family_id, expense_id, member_id, cents)  -- sum equals amount_cents
 - recipes(id, family_id, title, servings, steps, created_by, deleted_at)
 - ingredients(family_id, recipe_id, position, name, qty)
-- rate_limits(key_hash, attempts, window_ends_at)  -- no family: hash of bucket and client IP
+- rate_limits(key_hash, attempts, window_ends_at)  -- no family: HMAC of bucket and client (IPv4 address or IPv6 /64)
 
 ## API
 JSON under `/api`, session cookie, family id always taken from the session, never from the request.
-Without a session: `POST /families` and `POST /recovery`, `/recovery/link` (setup secret), `POST /join/preview` (reads an
+Without a session: `POST /families` (setup secret), `POST /recovery` and `/recovery/link` (recovery secret), `POST /join/preview` (reads an
 invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (with `memberId`: a re-join link),
 `DELETE /members/:id`, `POST /logout`, CRUD on `/items`, `/events`, `/expenses`,
 `/recipes`, `GET /balances`, `POST /recipes/:id/to-list`, `GET /ics/:token`.
@@ -39,8 +39,13 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
 - Invite token travels in the URL fragment so it does not reach server logs.
 - Cookie: HttpOnly, Secure, SameSite=Lax; state-changing requests check `Origin`.
 - `POST /families` is public: protect it with a setup secret (Worker secret) so strangers cannot create families.
-- A removed member's sessions are deleted. Per client and 15 minutes: 30 `join` calls, 10 setup-secret checks.
-- Only the recovery routes take a family id from the request: the setup secret belongs to who runs the installation.
+- A removed member's sessions are deleted. Per client and 15 minutes: 30 `join` calls, 10 checks of each secret.
+- Only the recovery routes take a family id from the request: the recovery secret belongs to who runs the installation.
+- Session lineage: a session opened with a re-join link carries the member who created the link, if another one, plus the
+  lineage of the session it was created from. Removing a member ends every session whose lineage names them (never the
+  one that removes) and cancels all unused invites of the family. "Log out my other devices" does the same for
+  the member who asks, except for the session being opened.
+- The device keeps the last `GET /me` in localStorage to open offline; a 401 or a logout deletes it.
 - ICS URL is a secret; it can be regenerated.
 
 ## iPhone caveat
