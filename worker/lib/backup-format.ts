@@ -41,5 +41,5 @@ export const backupDate = (key: string) => /^backup-(\d{4}-\d{2}-\d{2})\.json$/.
 /** Kept next to the backup, so that the list shows one that has shrunk. */
 export type Metadata = { rows: number; bytes: number; migration: string }
 
-/** SQL: the last migration applied by wrangler. */
-export const LAST_MIGRATION = 'SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1'
+/** SQL: the last migration applied by wrangler. By name: the ids follow the order in which they were applied. */
+export const LAST_MIGRATION = 'SELECT name FROM d1_migrations ORDER BY name DESC LIMIT 1'

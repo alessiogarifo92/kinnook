@@ -22,7 +22,7 @@ const wrangler: Run = async (args) => {
 }
 
 try {
-  console.log(await runCommand(wrangler, readOptions(process.argv.slice(2))))
+  console.log(await runCommand(wrangler, readOptions(process.argv.slice(2), process.env.CLOUDFLARE_ENV)))
 } catch (error) {
   console.error(error instanceof Error ? error.message : error)
   process.exitCode = 1

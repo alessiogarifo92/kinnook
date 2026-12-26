@@ -70,21 +70,32 @@ For a recent mistake this is quicker than a backup and loses less. It goes back 
 access of that moment**: members removed since, devices logged out, invites already used or cancelled, old calendar links.
 The clean-up is part of it, not an option.
 
-1. Go back and revoke every access in one go, so that the old ones work for as short as possible:
+These commands are about production. For the preview put `CLOUDFLARE_ENV=preview` before **every** one of them, as in `deploy.md`,
+and in step 1 write `kinnook-preview`.
+
+1. Have the command of step 2 ready, then go back. The time is in UTC:
    ```sh
-   npx wrangler d1 time-travel restore DB --timestamp 2026-12-26T10:00:00Z && npm run backup:revoke-access -- --to remote
+   npx wrangler d1 time-travel restore kinnook --timestamp 2026-12-26T10:00:00Z
    ```
-   The time is in UTC. The last line must say that no device, invite or calendar link has access any more; if it does not, run
-   `npm run backup:revoke-access -- --to remote` until it does. Note the bookmark that the first command prints: it undoes the step.
-2. If a migration was applied after that moment: `npm run deploy`, which applies it again.
-3. Go on with "Let the family back in".
+   Write the `database_name` of `wrangler.jsonc`, not `DB`: the command repeats what you wrote when it asks for confirmation, and
+   `DB` would not say which one it is. Go on **only if it says `restored back to bookmark`**; after an error, try again first.
+   After a "no" nothing has changed, and step 2 would log out the whole family for nothing: so never join the two with `&&`,
+   since wrangler reports success also after a "no". Note the last bookmark it prints: it undoes the step.
+2. At once, because until then the old accesses work:
+   ```sh
+   npm run backup:revoke-access -- --to remote
+   ```
+   It must say that no device, invite or calendar link has access to the remote database **of production** any more. If it does
+   not, run it again until it does.
+3. If a migration was applied after that moment: `npm run deploy`, which applies it again.
+4. Go on with "Let the family back in".
 
 ## Restore a backup
 
 When the database is gone or the mistake is older. A backup is only restored into an **empty** database with the same migrations
 as the backup; the command refuses any other and changes nothing. Run everything from the repository root, on the version of
-Kinnook in use. `--from` is where the backup is, `--to` the database to fill. For the preview add `--env preview` to the
-`backup:` and `wrangler` commands, and see `deploy.md` for its deploy.
+Kinnook in use. `--from` is where the backup is, `--to` the database to fill. For the preview put `CLOUDFLARE_ENV=preview` before every
+command, as in `deploy.md`; every `backup:` command says which environment it worked on.
 
 1. `npm run backup:list -- --from remote`, and choose a date. If its migration is not the last one in `migrations/`, read
    "An older backup" first.

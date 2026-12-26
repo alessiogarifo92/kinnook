@@ -46,6 +46,41 @@ describe('options', () => {
   })
 })
 
+describe('the environment', () => {
+  const list = ['list', '--from', 'remote']
+  it.each([
+    ['production when nothing is said', list, undefined, ''],
+    ['production when the variable is empty', list, '', ''],
+    ['that of CLOUDFLARE_ENV', list, 'preview', 'preview'],
+    ['that of --env', [...list, '--env', 'preview'], undefined, 'preview'],
+    ['the same in both', [...list, '--env', 'preview'], 'preview', 'preview'],
+  ])('is %s', (_, argv, variable, env) => {
+    expect(readOptions(argv, variable)).toEqual({ command: 'list', from: 'remote', env })
+  })
+
+  it('follows CLOUDFLARE_ENV up to wrangler, also to revoke the access', async () => {
+    const { calls, run } = fakeWrangler(() => '[{"results":[{"n":0}]}]')
+    const shown = await runCommand(run, readOptions(['revoke-access', '--to', 'remote'], 'preview'))
+    expect(calls.map((args) => args.at(-1))).toEqual(['--env=preview'])
+    expect(shown).toContain('the remote database of the preview')
+  })
+
+  it.each([
+    ['--env and CLOUDFLARE_ENV that differ', [...list, '--env', ''], 'preview', 'do not agree'],
+    ['an unknown CLOUDFLARE_ENV', list, 'staging', 'CLOUDFLARE_ENV'],
+  ])('is refused with %s', (_, argv, variable, message) => {
+    expect(() => readOptions(argv, variable)).toThrow(message)
+  })
+
+  it('is named by every command, errors included', async () => {
+    const { run } = fakeWrangler(() => '[]')
+    expect(await runCommand(run, { command: 'list', from: 'remote', env: '' })).toContain('of production')
+    await expect(runCommand(run, { ...REMOTE, env: 'preview' })).rejects.toThrow('of the preview')
+    const broken = () => Promise.reject(new Error('no network'))
+    await expect(runCommand(broken, { command: 'revoke-access', to: 'remote', env: '' })).rejects.toThrow('the remote database of production: no network')
+  })
+})
+
 describe('wrangler', () => {
   it('lists and reads the backups of the source', async () => {
     const { calls, run } = fakeWrangler((args) => (args[2] === 'list' ? '[{"name":"backup-2026-12-25.json"},{"name":"backup-2026-12-26.json","metadata":{"rows":87}},{"name":"backup-by-hand.json"},{"name":"backup-2026-12-26.json.old"}]' : 'text'))
@@ -112,17 +147,18 @@ describe('commands', () => {
     ])
     expect(await runCommand(fakeWrangler(() => keys).run, { command: 'list', from: 'local', env: '' })).toBe(
       [
+        'Local backups of production:',
         '2026-12-24  size unknown',
         '2026-12-25      1234 rows    1205.6 KB  0006_row_versions.sql',
         '2026-12-26        12 rows       2.1 KB  0006_row_versions.sql',
       ].join('\n'),
     )
-    expect(await runCommand(fakeWrangler(() => '[]').run, { command: 'list', from: 'local', env: '' })).toBe('There are no backups.')
+    expect(await runCommand(fakeWrangler(() => '[]').run, { command: 'list', from: 'local', env: '' })).toBe('Local backups of production: none.')
   })
 
   it('restore stops before touching the database when there is no backup of that day', async () => {
     const { calls, run } = fakeWrangler(list)
-    await expect(runCommand(run, REMOTE)).rejects.toThrow('There is no backup of 2026-12-26. Available: 2026-12-25')
+    await expect(runCommand(run, REMOTE)).rejects.toThrow('The remote backups of production have none of 2026-12-26. Available: 2026-12-25')
     expect(calls).toHaveLength(1)
   })
 

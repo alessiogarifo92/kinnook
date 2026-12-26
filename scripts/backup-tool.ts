@@ -9,7 +9,8 @@ const USAGE = `Usage:
   npm run backup:list -- --from <local|remote> [--env preview]
   npm run backup:restore -- <YYYY-MM-DD> --from <local|remote> --to <local|remote> [--env preview]
   npm run backup:revoke-access -- --to <local|remote> [--env preview]
-Without --env both the backups and the database are those of production. See docs/backup.md.`
+CLOUDFLARE_ENV=preview does the same as --env preview. Without either, both the backups and the database are those of
+production. See docs/backup.md.`
 
 type Place = 'local' | 'remote'
 /** `env` is empty for production, like in wrangler. */
@@ -26,25 +27,31 @@ const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 /** Runs wrangler with these arguments and gives what it prints; fails if wrangler does. */
 export type Run = (args: string[]) => Promise<string>
 
-export function readOptions(argv: string[]): Options {
+/** `variable` is CLOUDFLARE_ENV, which chooses the environment of the other commands of docs/deploy.md. */
+export function readOptions(argv: string[], variable = ''): Options {
   try {
     const { positionals, values } = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: { from: { type: 'string' }, to: { type: 'string' }, env: { type: 'string', default: '' } },
+      options: { from: { type: 'string' }, to: { type: 'string' }, env: { type: 'string' } },
     })
     const [command, date = '', ...rest] = positionals
-    const { from, to, env } = values
+    const { from, to, env = variable } = values
+    if (variable !== '' && env !== variable) throw new EnvironmentError('--env and CLOUDFLARE_ENV do not agree: use only one.')
+    if (variable !== '' && variable !== 'preview') throw new EnvironmentError(`CLOUDFLARE_ENV can only be "preview" or not set, not "${variable}".`)
     if ((env === '' || env === 'preview') && rest.length === 0) {
       if (command === 'list' && date === '' && isPlace(from) && to === undefined) return { command, from, env }
       if (command === 'restore' && backupDate(backupKey(date)) && isPlace(from) && isPlace(to)) return { command, date, from, to, env }
       if (command === 'revoke-access' && date === '' && from === undefined && isPlace(to)) return { command, to, env }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof EnvironmentError) throw error
     // An unknown option: the usage says which ones there are.
   }
   throw new Error(USAGE)
 }
+
+class EnvironmentError extends Error {}
 
 const isPlace = (value: unknown): value is Place => value === 'local' || value === 'remote'
 
@@ -93,24 +100,41 @@ export function connect(run: Run, { from = 'local', to = 'local', env }: Env & {
   return { backups, database }
 }
 
-/** Does what the options ask and gives the text to show. */
+/** Does what the options ask and gives the text to show, which always names the environment. */
 export async function runCommand(run: Run, options: Options) {
   const { backups, database } = connect(run, options)
+  const owner = options.env === '' ? 'production' : 'the preview'
   if (options.command === 'revoke-access') {
-    await revokeAccess(database)
-    return `No device, invite or calendar link has access to the ${options.to} database any more.
+    const target = `the ${options.to} database of ${owner}`
+    await naming(target, revokeAccess(database))
+    return `No device, invite or calendar link has access to ${target} any more.
 Now let yourself in with /recupero and remove again who had been removed, before you send links to the others (docs/backup.md).`
   }
-  const saved = await backups.list()
-  if (options.command === 'list') return saved.map(describe).join('\n') || 'There are no backups.'
 
-  const { date, to } = options
-  if (!saved.some((backup) => backup.date === date)) {
-    throw new Error(`There is no backup of ${date}. Available: ${saved.map((backup) => backup.date).join(', ') || 'none'}`)
+  const saved = await naming(`the ${options.from} backups of ${owner}`, backups.list())
+  if (options.command === 'list') {
+    const title = `${options.from === 'local' ? 'Local' : 'Remote'} backups of ${owner}:`
+    return saved.length === 0 ? `${title} none.` : [title, ...saved.map(describe)].join('\n')
   }
-  const counts = await restore(await backups.read(date), database)
+
+  const { date, from, to } = options
+  if (!saved.some((backup) => backup.date === date)) {
+    throw new Error(`The ${from} backups of ${owner} have none of ${date}. Available: ${saved.map((backup) => backup.date).join(', ') || 'none'}`)
+  }
+  const target = `the ${to} database of ${owner}`
+  const text = await naming(`the ${from} backups of ${owner}`, backups.read(date))
+  const counts = await naming(target, restore(text, database))
   const lines = Object.entries(counts).map(([table, count]) => `  ${table}: ${count}`)
-  return [`Restored the backup of ${date} into the ${to} database. Rows:`, ...lines].join('\n')
+  return [`Restored the backup of ${date} into ${target}. Rows:`, ...lines].join('\n')
+}
+
+/** Says in an error what the command was working on. */
+async function naming<T>(what: string, work: Promise<T>) {
+  try {
+    return await work
+  } catch (error) {
+    throw new Error(`Error with ${what}: ${error instanceof Error ? error.message : error}`, { cause: error })
+  }
 }
 
 function describe({ date, metadata }: { date: string; metadata?: Metadata }) {

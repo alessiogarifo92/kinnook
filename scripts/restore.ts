@@ -17,7 +17,7 @@ export async function restore(text: string, database: Database) {
 
   const [all] = await database.query(["SELECT name FROM sqlite_master WHERE type = 'table'"])
   const names = all!.map(({ name }) => String(name))
-  if (!names.includes('d1_migrations')) throw new Error('Tables are missing: apply the migrations to the database first.')
+  if (!names.includes('d1_migrations')) throw new Error(UNMIGRATED)
   const present = BACKUP_TABLES.filter((table) => names.includes(table))
   await checkMigration(database, migration)
 
@@ -42,10 +42,13 @@ export async function restore(text: string, database: Database) {
   return counts
 }
 
+const UNMIGRATED = 'Tables are missing: apply the migrations to the database first.'
+
 /** Later migrations have to run on the restored rows: applied before, those that change data would find none. */
 async function checkMigration(database: Database, migration: string) {
   const [last] = await database.query([LAST_MIGRATION])
-  const applied = String(last![0]?.name)
+  if (last!.length === 0) throw new Error(UNMIGRATED)
+  const applied = String(last![0]!.name)
   if (applied === migration) return
   const [state, advice] =
     applied > migration

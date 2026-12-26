@@ -94,7 +94,11 @@ test('no line above the button when everything fits', async ({ page }) => {
     // Where the paper layer is opaque: the shadow under it must not show at all.
     const clip = { x: x - 1, y: y + tall - 12, width: width + 2, height: 14 }
     const shown = await page.screenshot({ clip })
-    await content.evaluate((el) => void (el.style.background = 'none'))
+    // Two frames, or the picture without the shadow is sometimes taken before the browser has finished drawing the edge again.
+    await content.evaluate((el) => {
+      el.style.background = 'none'
+      return new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))
+    })
     expect(shown.equals(await page.screenshot({ clip })), `height ${height}`).toBe(true)
   }
 })

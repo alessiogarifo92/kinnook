@@ -121,6 +121,17 @@ describe('what is copied', () => {
     expect(columns.filter((column) => /token|secret|hash|lineage/.test(column))).toEqual([])
   })
 
+  it('names the last migration, also when an earlier one was applied after it', async () => {
+    await createRossi()
+    await env.DB.prepare("INSERT INTO d1_migrations (name) VALUES ('0000_late.sql')").run()
+    try {
+      await backUp(env, NIGHT)
+      expect((await saved()).migration).toBe(env.TEST_MIGRATIONS.at(-1)!.name)
+    } finally {
+      await env.DB.prepare("DELETE FROM d1_migrations WHERE name = '0000_late.sql'").run()
+    }
+  })
+
   it('includes a column added by a later migration', async () => {
     await createRossi()
     await env.DB.prepare('ALTER TABLE items ADD COLUMN later_column INTEGER NOT NULL DEFAULT 7').run()
@@ -337,6 +348,13 @@ describe('restore', () => {
     const { text } = await loseEverything()
     const unmigrated: Database = { query: async (statements) => statements.map(() => []), load: () => Promise.reject(new Error('written')) }
     await expect(restore(text, unmigrated)).rejects.toThrow('migrations')
+  })
+
+  it('asks for the migrations also when none has been applied', async () => {
+    const { text } = await loseEverything()
+    const query: Database['query'] = async (statements) =>
+      (await database.query(statements)).map((rows, n) => (statements[n]!.includes('FROM d1_migrations') ? [] : rows))
+    await expect(restore(text, { ...database, query })).rejects.toThrow('apply the migrations to the database first')
   })
 
   it('says so when the database does not have all the rows afterwards', async () => {
