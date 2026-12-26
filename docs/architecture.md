@@ -43,3 +43,17 @@ JSON under `/api`, session cookie, family id always taken from the session, neve
 An installed iOS web app does not share storage with Safari: a link opened in Safari does not log in the
 installed app. The join screen must accept a pasted invite link or code inside the installed app, and the
 join page must say "install first, then paste".
+
+## Review amendments (2026-12-26, override anything above)
+1. Events store local wall time (`date`, `time`) expanded in `families.timezone`; ICS uses TZID + VTIMEZONE. Monthly/yearly on a missing day is skipped, as RRULE does.
+2. `event_exceptions(family_id, event_id, date)` for a cancelled occurrence (EXDATE); a moved one is a cancellation plus a one-off event.
+3. ICS token is per member (`members.ics_token_hash`), revoked on removal.
+4. Re-join offers "log out my other devices"; a setup-secret recovery link covers total lockout.
+5. Shopping list works offline: cached list, queued changes, client-generated ids, absolute `done` values.
+6. Invite is redeemed only on an explicit tap. Manifest and a real-iPhone check happen in #2.
+7. Backups: scheduled export to private storage (never a public repo artifact) and one rehearsed restore.
+8. Preview uses its own D1 database; production migrations are an explicit deploy step.
+9. Index active items by family; purge old ones; write `last_seen_at` at most daily.
+10. Removed members stay visible in balances until zero.
+11. Composite foreign keys with `family_id`; a cross-family test on every module ticket.
+Free tier (docs source on GitHub): 100k Worker requests/day, D1 5M rows read and 100k written/day, 50 queries per invocation.
