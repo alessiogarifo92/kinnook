@@ -21,6 +21,7 @@ npm run dev        # applies the migrations, then serves app and API on http://l
 | `npm run db:migrate` | Applies `migrations/` to the local database (`rm -rf .wrangler/state` resets it) |
 | `npm run deploy` | Builds, migrates the remote database and deploys, only with the owner's yes: see `docs/deploy.md` |
 | `npm run icons` | Regenerates the PNG icons from `public/icons/icon.svg` |
+| `npm run backup:list`, `npm run backup:restore` | Lists the nightly backups, or loads one into an empty database: see `docs/backup.md` |
 
 The smoke needs the browsers once: `npx playwright install chromium webkit`. Where only Chromium is available, use
 `PW_IPHONE_BROWSER=chromium npm run test:e2e`: the iPhone project then keeps its viewport but not the Safari engine.
@@ -30,6 +31,7 @@ run them in two checkouts at once.
 
 ## Layout
 
+- `worker/main.ts`: entry point of the Worker, the API plus the nightly backup (`worker/backup.ts`, restored by `scripts/backup.ts`).
 - `worker/`: Cloudflare Worker (Hono), served under `/api`. One module per resource in `worker/routes/`, mounted in
   `worker/index.ts`. Errors are `{ "error": "<code>" }` with a matching status.
 - Access: routes mounted below `requireSession` in `worker/index.ts` read `c.get('familyId')` and `c.get('memberId')`,
@@ -62,7 +64,7 @@ run them in two checkouts at once.
 ## Cloudflare environments
 
 `wrangler.jsonc` defines production (`kinnook`) and `preview` (`kinnook-preview`), each with its own D1 database.
-The all-zero database ids are placeholders until the databases exist. Nothing is deployed yet.
+Each also has its own KV namespace for the backups. The all-zero ids are placeholders until databases and namespaces exist. Nothing is deployed yet.
 
 Each environment needs two secrets, long random values that whoever runs the installation keeps and does not share.
 They must differ and have at least 24 characters; a missing or shorter one turns off what it protects,

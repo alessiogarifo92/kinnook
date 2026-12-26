@@ -15,6 +15,9 @@ export default defineConfig({
         },
       },
       {
+        test: { name: 'scripts', environment: 'node', include: ['scripts/**/*.test.ts'] },
+      },
+      {
         // Runs inside workerd with a local D1 database; no Cloudflare account involved.
         plugins: [
           cloudflareTest(async () => ({

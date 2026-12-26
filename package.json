@@ -18,6 +18,8 @@
     "test": "vitest run",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run build",
     "test:e2e": "playwright test",
+    "backup:list": "node scripts/backup.ts list",
+    "backup:restore": "node scripts/backup.ts restore",
     "icons": "node scripts/generate-icons.ts"
   },
   "dependencies": {

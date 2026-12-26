@@ -152,7 +152,8 @@ join page must say "install first, then paste".
 4. Re-join offers "log out my other devices"; a setup-secret recovery link covers total lockout.
 5. Shopping list works offline: cached list, queued changes, client-generated ids, absolute `done` values.
 6. Invite is redeemed only on an explicit tap. Manifest and a real-iPhone check happen in #2.
-7. Backups: scheduled export to private storage (never a public repo artifact) and one rehearsed restore.
+7. Backups: scheduled export to private storage (never a public repo artifact) and one rehearsed restore: a nightly cron writes to
+   Workers KV, see `backup.md`. A new table goes in `worker/lib/backup-format.ts`.
 8. Preview uses its own D1 database; production migrations are an explicit deploy step.
 9. Index active items by family; purge old ones; write `last_seen_at` at most daily.
 10. Removed members stay visible in balances until zero.
