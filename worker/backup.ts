@@ -1,4 +1,4 @@
-import { BACKUP_TABLES, backupKey, FORMAT, isExcluded, KEY_PREFIX } from './lib/backup-format.ts'
+import { BACKUP_TABLES, backupDate, backupKey, FORMAT, isExcluded, KEY_PREFIX, LAST_MIGRATION, type Metadata } from './lib/backup-format.ts'
 
 export const KEPT_BACKUPS = 30
 
@@ -13,7 +13,10 @@ const PIECE_BYTES = 500_000
  * however large the database is. The logs have no personal data.
  */
 export async function backUp({ DB, BACKUPS }: Pick<Env, 'DB' | 'BACKUPS'>, at: Date) {
-  const schema = await DB.batch<{ name: string }>(BACKUP_TABLES.map((table) => DB.prepare(`PRAGMA table_info("${table}")`)))
+  const [last, ...schema] = await DB.batch<{ name: string }>(
+    [LAST_MIGRATION, ...BACKUP_TABLES.map((table) => `PRAGMA table_info("${table}")`)].map((sql) => DB.prepare(sql)),
+  )
+  const migration = last!.results[0]!.name
   const columns = schema.map(({ results }, n) => [
     'rowid',
     ...results.map(({ name }) => name).filter((name) => !isExcluded(BACKUP_TABLES[n]!, name)),
@@ -32,17 +35,27 @@ export async function backUp({ DB, BACKUPS }: Pick<Env, 'DB' | 'BACKUPS'>, at: D
     ({ results }, n) =>
       `"${BACKUP_TABLES[n]}":{"columns":${JSON.stringify(columns[n])},"rows":[${results.map(({ rows }) => rows).join(',')}]}`,
   )
-  const createdAt = new Date().toISOString()
-  const file = new TextEncoder().encode(`{"format":${FORMAT},"createdAt":"${createdAt}","tables":{${tables.join(',')}}}`)
+  const head = JSON.stringify({ format: FORMAT, createdAt: new Date().toISOString(), migration }).slice(0, -1)
+  const file = new TextEncoder().encode(`${head},"tables":{${tables.join(',')}}}`)
   const key = backupKey(at.toISOString().slice(0, 10))
-  await BACKUPS.put(key, file)
-  const count = contents.flatMap(({ results }) => results).reduce((sum, piece) => sum + piece.count, 0)
-  console.log(`backup saved: ${key}, ${count} rows, ${file.byteLength} bytes`)
+  const rows = contents.flatMap(({ results }) => results).reduce((sum, piece) => sum + piece.count, 0)
+  const metadata: Metadata = { rows, bytes: file.byteLength, migration }
+  await BACKUPS.put(key, file, { metadata })
+  console.log(`backup saved: ${key}, ${rows} rows, ${file.byteLength} bytes`)
 
+  try {
+    await deleteOld(BACKUPS, key)
+  } catch (error) {
+    // The backup is there, and the next run tries again.
+    console.error(`old backups not deleted: ${error}`)
+  }
+}
+
+async function deleteOld(storage: KVNamespace, latest: string) {
+  const { keys } = await storage.list({ prefix: KEY_PREFIX })
   // The list can lag behind the write.
-  const { keys } = await BACKUPS.list({ prefix: KEY_PREFIX })
-  const saved = [...new Set([key, ...keys.map(({ name }) => name)])].sort()
-  for (const old of saved.slice(0, -KEPT_BACKUPS)) await BACKUPS.delete(old)
+  const saved = [...new Set([latest, ...keys.map(({ name }) => name).filter(backupDate)])].sort()
+  for (const old of saved.slice(0, -KEPT_BACKUPS)) await storage.delete(old)
 }
 
 /** SQL: the rows of a table as JSON arrays, in order of arrival, joined in pieces. */

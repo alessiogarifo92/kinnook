@@ -1,7 +1,7 @@
 import { createScheduledController } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { restore, type Database } from '../scripts/restore.ts'
+import { restore, revokeAccess, type Database } from '../scripts/restore.ts'
 import { backUp, KEPT_BACKUPS } from './backup.ts'
 import { BACKUP_TABLES, EXCLUDED_TABLES, type Backup } from './lib/backup-format.ts'
 import worker from './main.ts'
@@ -105,9 +105,10 @@ describe('what is copied', () => {
     await fillFamily(await createRossi())
     await env.DB.prepare("UPDATE members SET ics_token_hash = 'calendar-secret' WHERE id = 'z'").run()
     await backUp(env, NIGHT)
-    const { format, tables } = await saved()
+    const { format, migration, tables } = await saved()
 
     expect(format).toBe(1)
+    expect(migration).toBe(env.TEST_MIGRATIONS.at(-1)!.name)
     expect(Object.keys(tables)).toEqual(BACKUP_TABLES)
     for (const table of BACKUP_TABLES) {
       expect(tables[table]!.rows.length, table).toBeGreaterThan(0)
@@ -163,15 +164,19 @@ describe('the scheduled job', () => {
     expect(await keys()).toEqual([KEY])
     expect(logged()).toMatch(/^backup saved: backup-2026-12-26\.json, 4 rows, \d+ bytes$/m)
     expect(logged()).not.toMatch(/Rossi|Marta|f1/)
+    // For `npm run backup:list`, which shows a backup that has shrunk.
+    const { metadata } = await env.BACKUPS.getWithMetadata(KEY)
+    expect(metadata).toEqual({ rows: 4, bytes: (await env.BACKUPS.get(KEY, 'arrayBuffer'))!.byteLength, migration: env.TEST_MIGRATIONS.at(-1)!.name })
   })
 
   it('keeps the latest ones and deletes the oldest', async () => {
     await createRossi()
     const days = Array.from({ length: KEPT_BACKUPS + 1 }, (_, n) => new Date(NIGHT.getTime() - (n + 1) * 86_400_000).toISOString().slice(0, 10))
     for (const day of days) await env.BACKUPS.put(`backup-${day}.json`, '{}')
-    await env.BACKUPS.put('something-else', '')
+    const others = ['backup-0-by-hand.json', 'backup-2020-01-01.json.old', 'something-else']
+    for (const key of others) await env.BACKUPS.put(key, '')
     await run()
-    expect(await keys()).toEqual([...[KEY, ...days.slice(0, KEPT_BACKUPS - 1).map((day) => `backup-${day}.json`)].sort(), 'something-else'])
+    expect(await keys()).toEqual([KEY, ...days.slice(0, KEPT_BACKUPS - 1).map((day) => `backup-${day}.json`), ...others].sort())
   })
 
   it('does not let an empty database push out the good backups', async () => {
@@ -188,6 +193,20 @@ describe('the scheduled job', () => {
     await expect(run({ ...env, BACKUPS: full })).rejects.toThrow('413')
     expect(logged()).toContain('backup failed: Error: KV PUT failed: 413')
     expect(await keys()).toEqual(['backup-2026-01-01.json'])
+  })
+
+  it.each(['list', 'delete'])('does not call the backup failed when the old ones cannot be deleted: %s', async (broken) => {
+    await createRossi()
+    for (let n = 1; n <= KEPT_BACKUPS; n++) await env.BACKUPS.put(`backup-2025-01-${String(n).padStart(2, '0')}.json`, '{}')
+    const storage = {
+      put: env.BACKUPS.put.bind(env.BACKUPS), list: env.BACKUPS.list.bind(env.BACKUPS), delete: env.BACKUPS.delete.bind(env.BACKUPS),
+      [broken]: () => Promise.reject(new Error('KV limit')),
+    } as unknown as KVNamespace
+    await run({ ...env, BACKUPS: storage })
+    expect(await keys()).toContain(KEY)
+    expect(logged()).toMatch(/^backup saved: /m)
+    expect(logged()).toContain('old backups not deleted: Error: KV limit')
+    expect(logged()).not.toContain('backup failed')
   })
 
   it('fails visibly when the database cannot be read', async () => {
@@ -273,15 +292,29 @@ describe('restore', () => {
     expect(await count('families')).toBe(0)
   })
 
-  it('fills the columns that the backup is too old to have', async () => {
+  it.each([
+    ['older', '0001_initial_schema.sql', 'The backup is older than the database'],
+    ['newer', '9999_later.sql', 'The database is older than the backup'],
+  ])('refuses a backup %s than the database: a migration could have changed the data', async (_, migration, message) => {
+    const { text } = await loseEverything()
+    const damaged = JSON.stringify({ ...(JSON.parse(text) as Backup), migration })
+    await expect(restore(damaged, database)).rejects.toThrow(message)
+    await expect(restore(damaged, database)).rejects.toThrow(migration)
+    expect(await count('families')).toBe(0)
+  })
+
+  it('accepts a database that does not have yet a table added by a later migration', async () => {
     const { text } = await loseEverything()
     const backup = JSON.parse(text) as Backup
-    const { columns, rows } = backup.tables.families!
-    const index = columns.indexOf('timezone')
-    columns.splice(index, 1)
-    rows.forEach((row) => row.splice(index, 1))
-    await restore(JSON.stringify(backup), database)
-    expect(await env.DB.prepare('SELECT timezone FROM families').first('timezone')).toBe('Europe/Rome')
+    delete backup.tables.ingredients
+    const older: Database = {
+      ...database,
+      query: async (statements) => {
+        if (statements.some((sql) => sql.includes('"ingredients"'))) throw new Error('no such table: ingredients')
+        return (await database.query(statements)).map((rows) => rows.filter(({ name }) => name !== 'ingredients'))
+      },
+    }
+    expect(await restore(JSON.stringify(backup), older)).toMatchObject({ recipes: 2 })
   })
 
   it.each<[string, (backup: Backup) => unknown, string]>([
@@ -309,5 +342,33 @@ describe('restore', () => {
   it('says so when the database does not have all the rows afterwards', async () => {
     const { text } = await loseEverything()
     await expect(restore(text, { ...database, load: async () => {} })).rejects.toThrow('families')
+  })
+})
+
+describe('revoking every access after D1 Time Travel', () => {
+  it('refuses the old devices, invites and calendar links that came back', async () => {
+    const [marta, luca] = await createRossi()
+    const { token: feed } = await (await send(marta, '/calendar-link', {})).json<{ token: string }>()
+    const { token: invite } = await (await send(luca, '/invites', {})).json<{ token: string }>()
+    await env.DB.prepare(`UPDATE members SET ics_token_lineage = '["m"]' WHERE id = 'z'`).run()
+    const statuses = async () => [
+      (await marta.call('/me')).status, (await luca.call('/me')).status, (await call(`/ics/${feed}`)).status,
+      (await call('/join/preview', { method: 'POST', body: { token: invite } })).status,
+    ]
+    expect(await statuses()).toEqual([200, 200, 200, 200])
+
+    await revokeAccess(database)
+
+    expect(await statuses()).toEqual([401, 401, 404, 404])
+    for (const table of EXCLUDED_TABLES.filter((table) => table !== 'rate_limits')) expect(await count(table)).toBe(0)
+    const { results } = await env.DB.prepare('SELECT DISTINCT ics_token_hash, ics_token_lineage FROM members').all()
+    expect(results).toEqual([{ ics_token_hash: null, ics_token_lineage: '[]' }])
+    expect(await count('members')).toBe(3)
+  })
+
+  it('says so when something is still there', async () => {
+    await createRossi()
+    const deaf: Database = { ...database, query: (statements) => database.query(statements.filter((sql) => sql.startsWith('SELECT'))) }
+    await expect(revokeAccess(deaf)).rejects.toThrow('still')
   })
 })

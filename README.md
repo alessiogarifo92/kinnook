@@ -21,7 +21,7 @@ npm run dev        # applies the migrations, then serves app and API on http://l
 | `npm run db:migrate` | Applies `migrations/` to the local database (`rm -rf .wrangler/state` resets it) |
 | `npm run deploy` | Builds, migrates the remote database and deploys, only with the owner's yes: see `docs/deploy.md` |
 | `npm run icons` | Regenerates the PNG icons from `public/icons/icon.svg` |
-| `npm run backup:list`, `npm run backup:restore` | Lists the nightly backups, or loads one into an empty database: see `docs/backup.md` |
+| `npm run backup:list`, `backup:restore`, `backup:revoke-access` | Lists the nightly backups, loads one into an empty database, ends every access after D1 Time Travel: see `docs/backup.md` |
 
 The smoke needs the browsers once: `npx playwright install chromium webkit`. Where only Chromium is available, use
 `PW_IPHONE_BROWSER=chromium npm run test:e2e`: the iPhone project then keeps its viewport but not the Safari engine.

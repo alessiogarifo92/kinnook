@@ -14,6 +14,11 @@ A backup has the names, expenses and calendar of the family. Never put one in th
   A test fails when a new table is neither there nor in `EXCLUDED_TABLES`.
 - Not `sessions`, `invites`, `rate_limits` and the calendar links (`members.ics_token_hash`, `ics_token_lineage`): a restore must
   not bring back an access that was revoked.
+- The name of the last migration of the database: see "An older backup".
+
+What the family deletes stays in the backups for 30 more days, and 7 in D1 Time Travel. When no family is left the job writes
+nothing and so deletes nothing: the last backups stay until somebody deletes them with
+`npx wrangler kv key delete backup-YYYY-MM-DD.json --binding BACKUPS --remote`.
 
 ## Once, before the first deploy
 
@@ -24,15 +29,17 @@ A backup has the names, expenses and calendar of the family. Never put one in th
 
 ```sh
 npx wrangler login                        # once, or export the token of deploy.md
-npm run backup:list -- --from remote      # the last date must be today or yesterday
+npm run backup:list -- --from remote      # date, rows, size, last migration
 ```
 
-This is the check to trust: do it once a month. There is no alert. The other signs, in the Cloudflare dashboard:
+This is the check to trust: do it every two weeks, well before the 30 backups have all been replaced. The last date must be
+today or yesterday, and rows and size must not have dropped without a reason (the shopping list loses its old rows by itself).
+There is no alert. The other signs, in the Cloudflare dashboard:
 
 | Where | What it shows |
 | --- | --- |
 | Worker, Settings, Trigger Events, View events | The latest runs, failed ones included |
-| Worker, Logs (a few days) | `backup saved: <key>, <rows> rows, <bytes> bytes`, or `backup failed: <error>`. No personal data |
+| Worker, Logs (a few days) | `backup saved: <key>, <rows> rows, <bytes> bytes`, or `backup failed: <error>`. `old backups not deleted` alone is harmless: the next run tries again. No personal data |
 
 `backup skipped: there is no family` means that the database is empty: then no backup is written, so that the good ones are not
 pushed out. Old backups are deleted only after a new one is saved: if the job stops, the last ones stay.
@@ -48,7 +55,8 @@ Limits read on 2026-12-26 in the Cloudflare documentation, free plan:
 | KV value | 25 MiB | The largest possible backup |
 | KV storage of the account | 1 GB | 30 backups of up to about 33 MB |
 | KV writes, deletions and lists | 1,000 of each a day | One of each a day |
-| D1 queries of a run | 1,000 (50 in older versions of the page); a batch counts as one | 2 batches, 20 statements |
+| D1 queries of a run | 1,000 (50 in older versions of the page); a batch counts as one | 2 batches, 21 statements |
+| D1 rows written a day | 100,000, indexes included | Only a restore: 2 to 4 for each row, so about 30,000 rows a day |
 | D1 string | 2 MB | Tables are read in pieces of 0.5 MB |
 | Cron triggers of the account | 5 | 2, one per environment |
 
@@ -56,29 +64,70 @@ SQLite writes the JSON, outside the CPU time of the Worker, which only joins the
 Node on a development machine; it has not been measured on Cloudflare. Count on 2 MB, about 10,000 rows or 3,000 shared
 expenses, and look at the size in the log. When it goes past that, or runs start to fail, the job needs to be split or the plan changed.
 
-## Restore
+## Go back up to 7 days: D1 Time Travel
 
-For a mistake of the last 7 days, D1 Time Travel is quicker and loses less: `npx wrangler d1 time-travel --help`. It goes back
-in the same database, sessions and links included. Use a backup when the database is gone or the mistake is older.
+For a recent mistake this is quicker than a backup and loses less. It goes back in the same database, **and brings back every
+access of that moment**: members removed since, devices logged out, invites already used or cancelled, old calendar links.
+The clean-up is part of it, not an option.
 
-A backup is only restored into an **empty** database that has the migrations; the command refuses any other and changes nothing.
-Run everything from the repository root, on the version of Kinnook in use, or a newer one. `--from` is where the backup is,
-`--to` the database to fill. For the preview add `--env preview` to the `backup:` and `wrangler` commands, and see `deploy.md` for its deploy.
+1. Go back and revoke every access in one go, so that the old ones work for as short as possible:
+   ```sh
+   npx wrangler d1 time-travel restore DB --timestamp 2026-12-26T10:00:00Z && npm run backup:revoke-access -- --to remote
+   ```
+   The time is in UTC. The last line must say that no device, invite or calendar link has access any more; if it does not, run
+   `npm run backup:revoke-access -- --to remote` until it does. Note the bookmark that the first command prints: it undoes the step.
+2. If a migration was applied after that moment: `npm run deploy`, which applies it again.
+3. Go on with "Let the family back in".
 
-1. `npm run backup:list -- --from remote`, and choose a date.
+## Restore a backup
+
+When the database is gone or the mistake is older. A backup is only restored into an **empty** database with the same migrations
+as the backup; the command refuses any other and changes nothing. Run everything from the repository root, on the version of
+Kinnook in use. `--from` is where the backup is, `--to` the database to fill. For the preview add `--env preview` to the
+`backup:` and `wrangler` commands, and see `deploy.md` for its deploy.
+
+1. `npm run backup:list -- --from remote`, and choose a date. If its migration is not the last one in `migrations/`, read
+   "An older backup" first.
 2. `npx wrangler d1 create kinnook-2` (any new name). Put its name and id in `wrangler.jsonc`, in place of the old ones.
    Keep the old database until the end.
 3. `npx wrangler d1 migrations apply DB --remote`
 4. `npm run backup:restore -- <YYYY-MM-DD> --from remote --to remote`. It prints the rows of each table, after checking that they
-   are all there. All the rows are written or none.
+   are all there. On a local database all the rows are written or none. Wrangler says the same of a remote one, but nobody has
+   tried yet: rehearse it on the preview. After an error or an interruption, start again from a new database.
 5. `npm run deploy` (`deploy.md`): from here on the app uses the new database. Commit the new id.
-6. Every device is logged out. Open `/recupero` with the recovery secret and send each member a link.
-7. Each member creates the calendar link again and connects their calendar to it.
-8. Whatever was done after the backup is missing. Above all **remove again who was removed after it**: they are back among the
-   members, though with no way in.
+6. Go on with "Let the family back in".
+7. When everybody is in and the data is right, delete the old database, which still has all the data:
+   `npx wrangler d1 delete <old name>`. It cannot be undone.
 
-To look into a backup without touching what is online, restore it on your computer: `--from remote --to local`, after the first two
-commands of the rehearsal below. Delete `.wrangler/state` afterwards: it has the data of the family.
+While it loads, the rows are in the clear in `restore.sql`, in a `kinnook-restore-...` folder of the temporary folder of the
+computer. It is deleted at the end, after an error and after Ctrl-C; if the computer or the process is killed, delete it by hand.
+
+### An older backup
+
+A later migration can move or change data, so it has to run on the restored rows: a backup is loaded **before** the migrations
+that came after it. The command names the last migration of both. Then:
+
+1. Move the files of `migrations/` that come after the migration of the backup out of the folder.
+2. Do steps 3 and 4.
+3. Put the files back (`git status` shows no change in `migrations/`) and repeat step 3: the rest runs on the data.
+
+If it answers that a table is unknown, that table no longer exists in this version: do steps 3 and 4 from a checkout of the version of that
+time, with the new id in its `wrangler.jsonc`, then go back to the current one.
+
+## Let the family back in
+
+Nobody has access now, by design. The order matters: removing a member cancels all the invites not used yet.
+
+1. Open `/recupero` with the recovery secret and let **only yourself** in.
+2. **Remove again who was removed after that moment**: they are back among the members, though with no way in.
+3. From `/recupero`, send each of the others a link.
+4. Each member creates the calendar link again and connects their calendar to it.
+5. Whatever was done after that moment is missing: tell the family, so that they add it again.
+
+## Only look into a backup
+
+Without touching what is online, restore it on your computer: `--from remote --to local`, after the first two commands of the
+rehearsal below. Delete `.wrangler/state` afterwards: it has the data of the family.
 
 ## Rehearsal
 
@@ -110,4 +159,13 @@ npm run dev                        # everything is there; enter with /recupero
 - `GET /me`, `/items`, `/events`, `/expenses`, `/balances` (transfers included) and `/recipes` answered exactly as before the loss.
 - The old session got 401 and the old calendar link 404; a link from `/recovery` let the member in, and a new calendar link worked.
 
-Still to be rehearsed on Cloudflare, once there is access: the cron trigger itself, its CPU time, and `--remote`.
+Same day, after the review, on the version with migration 0006:
+
+- Time Travel exists only on Cloudflare, so it was imitated by putting back an earlier copy of the local database. A removed member's cookie,
+  their calendar link and a cancelled invite worked again (200); after `backup:revoke-access` they were refused (401, 404, 404).
+- A backup made at migration 0005 was refused by a database at 0006 ("The backup is older than the database"). Loaded as in
+  "An older backup", its expense got `version` 1 from migration 0006.
+- Ctrl-C while the rows were loading left no file in the temporary folder.
+
+Still to be rehearsed on Cloudflare, once there is access: the cron trigger itself, its CPU time, Time Travel, and
+`--remote`, all or none included.

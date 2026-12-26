@@ -1,4 +1,4 @@
-// Lists the backups or restores one, with wrangler. Run it with `npm run backup:list` or `npm run backup:restore`.
+// The `npm run backup:...` commands: lists the backups, restores one, revokes every access. All with wrangler.
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { readOptions, runCommand, type Run } from './backup-tool.ts'

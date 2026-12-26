@@ -24,6 +24,8 @@ export type Value = string | number | null
 export type Backup = {
   format: typeof FORMAT
   createdAt: string
+  /** The last one applied to the database: a later one can change the data, not only add columns. */
+  migration: string
   /** `rowid` is the first column: the order of arrival, which balances, equal splits and lists follow. */
   tables: Record<string, { columns: string[]; rows: Value[][] }>
 }
@@ -32,3 +34,12 @@ export const KEY_PREFIX = 'backup-'
 
 /** One key a day (UTC), so that keys sort by date. */
 export const backupKey = (date: string) => `${KEY_PREFIX}${date}.json`
+
+/** The day of a backup, or null for any other key: those are neither listed nor deleted. */
+export const backupDate = (key: string) => /^backup-(\d{4}-\d{2}-\d{2})\.json$/.exec(key)?.[1] ?? null
+
+/** Kept next to the backup, so that the list shows one that has shrunk. */
+export type Metadata = { rows: number; bytes: number; migration: string }
+
+/** SQL: the last migration applied by wrangler. */
+export const LAST_MIGRATION = 'SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1'

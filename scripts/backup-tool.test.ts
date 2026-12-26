@@ -1,4 +1,8 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { connect, readOptions, runCommand } from './backup-tool.ts'
 
@@ -19,6 +23,7 @@ describe('options', () => {
   it('name the backup, where it is and where it goes', () => {
     expect(readOptions(['restore', DATE, '--from', 'remote', '--to', 'local'])).toEqual(REMOTE)
     expect(readOptions(['restore', DATE, '--from', 'remote', '--to', 'remote', '--env', 'preview'])).toMatchObject({ to: 'remote', env: 'preview' })
+    expect(readOptions(['revoke-access', '--to', 'remote'])).toEqual({ command: 'revoke-access', to: 'remote', env: '' })
     expect(readOptions(['list', '--from', 'local'])).toMatchObject({ command: 'list', from: 'local', env: '' })
   })
 
@@ -31,6 +36,8 @@ describe('options', () => {
     ['no target', ['restore', DATE, '--from', 'remote']],
     ['an unknown target', ['restore', DATE, '--from', 'remote', '--to', 'production']],
     ['a target for the list', ['list', '--from', 'local', '--to', 'remote']],
+    ['no database to revoke the access to', ['revoke-access']],
+    ['a source of the access to revoke', ['revoke-access', '--from', 'local', '--to', 'local']],
     ['an unknown environment', ['list', '--from', 'local', '--env', 'staging']],
     ['an unknown option', ['list', '--from', 'local', '--force']],
     ['too many words', ['restore', DATE, DATE, '--from', 'local', '--to', 'local']],
@@ -41,9 +48,9 @@ describe('options', () => {
 
 describe('wrangler', () => {
   it('lists and reads the backups of the source', async () => {
-    const { calls, run } = fakeWrangler((args) => (args[2] === 'list' ? '[{"name":"backup-2026-12-25.json"},{"name":"backup-2026-12-26.json"}]' : 'text'))
+    const { calls, run } = fakeWrangler((args) => (args[2] === 'list' ? '[{"name":"backup-2026-12-25.json"},{"name":"backup-2026-12-26.json","metadata":{"rows":87}},{"name":"backup-by-hand.json"},{"name":"backup-2026-12-26.json.old"}]' : 'text'))
     const { backups } = connect(run, REMOTE)
-    expect(await backups.dates()).toEqual(['2026-12-25', DATE])
+    expect(await backups.list()).toEqual([{ date: '2026-12-25' }, { date: DATE, metadata: { rows: 87 } }])
     expect(await backups.read(DATE)).toBe('text')
     expect(calls).toEqual([
       ['kv', 'key', 'list', '--prefix', 'backup-', '--binding', 'BACKUPS', '--remote', '--env='],
@@ -74,11 +81,42 @@ describe('wrangler', () => {
   })
 })
 
+// The shell of Windows has no such signals.
+describe.skipIf(process.platform === 'win32')('a restore that is interrupted', () => {
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('leaves no file behind: %s', async (signal) => {
+    const dir = mkdtempSync(join(tmpdir(), 'kinnook-test-'))
+    try {
+      const script = `import { connect } from ${JSON.stringify(`${import.meta.dirname}/backup-tool.ts`)}
+        const wait = () => { console.log('loading'); return new Promise(() => setInterval(() => {}, 1000)) }
+        await connect(wait, { to: 'local', env: '' }).database.load(['INSERT 1'])`
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, TMPDIR: dir } })
+      await once(child.stdout, 'data')
+      expect(readdirSync(dir)).toHaveLength(1)
+      child.kill(signal)
+      expect(await once(child, 'exit')).toEqual([null, signal])
+      expect(readdirSync(dir)).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('commands', () => {
   const list = (args: string[]) => (args[2] === 'list' ? '[{"name":"backup-2026-12-25.json"}]' : '')
 
-  it('list shows the dates, latest last', async () => {
-    expect(await runCommand(fakeWrangler(list).run, { command: 'list', from: 'local', env: '' })).toBe('2026-12-25')
+  it('list shows date, rows, size and migration, latest last', async () => {
+    const keys = JSON.stringify([
+      { name: 'backup-2026-12-26.json', metadata: { rows: 12, bytes: 2_100, migration: '0006_row_versions.sql' } },
+      { name: 'backup-2026-12-25.json', metadata: { rows: 1234, bytes: 1_234_567, migration: '0006_row_versions.sql' } },
+      { name: 'backup-2026-12-24.json' },
+    ])
+    expect(await runCommand(fakeWrangler(() => keys).run, { command: 'list', from: 'local', env: '' })).toBe(
+      [
+        '2026-12-24  size unknown',
+        '2026-12-25      1234 rows    1205.6 KB  0006_row_versions.sql',
+        '2026-12-26        12 rows       2.1 KB  0006_row_versions.sql',
+      ].join('\n'),
+    )
     expect(await runCommand(fakeWrangler(() => '[]').run, { command: 'list', from: 'local', env: '' })).toBe('There are no backups.')
   })
 
@@ -86,5 +124,12 @@ describe('commands', () => {
     const { calls, run } = fakeWrangler(list)
     await expect(runCommand(run, REMOTE)).rejects.toThrow('There is no backup of 2026-12-26. Available: 2026-12-25')
     expect(calls).toHaveLength(1)
+  })
+
+  it('revoke-access asks the database only, and says what comes next', async () => {
+    const { calls, run } = fakeWrangler((args) => JSON.stringify(args[args.indexOf('--command') + 1]!.split(';').map(() => ({ results: [{ n: 0 }] }))))
+    expect(await runCommand(run, { command: 'revoke-access', to: 'remote', env: 'preview' })).toContain('remove again')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toEqual(expect.arrayContaining(['d1', '--remote', '--env=preview']))
   })
 })

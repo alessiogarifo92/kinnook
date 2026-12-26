@@ -158,4 +158,6 @@ join page must say "install first, then paste".
 9. Index active items by family; purge old ones; write `last_seen_at` at most daily.
 10. Removed members stay visible in balances until zero.
 11. Composite foreign keys with `family_id`; a cross-family test on every module ticket.
-Free tier (docs source on GitHub): 100k Worker requests/day, D1 5M rows read and 100k written/day, 50 queries per invocation.
+Free tier (docs source on GitHub): 100k Worker requests/day, D1 5M rows read and 100k written/day, 1,000 queries per invocation,
+a batch counting as one (it was 50; read on 2026-12-26 in https://developers.cloudflare.com/d1/platform/limits/ and, as
+"subrequests to internal services", in https://developers.cloudflare.com/workers/platform/limits/).
