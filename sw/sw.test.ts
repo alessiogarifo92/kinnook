@@ -148,6 +148,15 @@ describe('requests', () => {
     await expect(open('/')).rejects.toThrow('Failed to fetch')
   })
 
+  it('goes on with the network when the storage of the browser fails', async () => {
+    vi.stubGlobal('caches', { open: () => Promise.reject(new Error('Internal error')) })
+    expect(await (await ask('/assets/index-a.js')!).text()).toBe('a')
+    network['/'] = () => new Response('down', { status: 503 })
+    expect(await open('/')).toBe('down')
+    network['/'] = offline
+    await expect(open('/')).rejects.toThrow('Failed to fetch')
+  })
+
   it('files of the shell are the saved ones, or come from the network if the browser deleted them', async () => {
     expect(await (await ask('/assets/index-a.js')!).text()).toBe('a')
     expect(requests).toEqual([])

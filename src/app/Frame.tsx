@@ -64,3 +64,8 @@ export function PrimaryButton({ busy = false, ...props }: ButtonProps) {
 export function SecondaryButton(props: ComponentProps<'button'>) {
   return <button type="button" {...props} className="secondary" />
 }
+
+/** An action that is seldom wanted, below the others: only its text. */
+export function QuietButton(props: ComponentProps<'button'>) {
+  return <button type="button" {...props} className="quiet" />
+}

@@ -5,6 +5,7 @@ import { navigate } from '../../app/router.tsx'
 import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
 import { api, ApiError, TIMEOUT_MS } from '../../lib/api.ts'
+import { holdUpdate, releaseUpdate } from '../../lib/update.ts'
 import { ingredientsText, recipePath, type Recipe } from './recipes.ts'
 
 type Selection = { items: { id: string; name: string; qty: string | null }[]; leftOut: string[] }
@@ -14,6 +15,17 @@ type Selection = { items: { id: string; name: string; qty: string | null }[]; le
  * so the next try must have the same ids: they stay here also when the page is left, until an answer arrives.
  */
 const unanswered = new Map<string, Selection & { since: number }>()
+
+// They are only in memory: until the answer the app must not load again to start a new version.
+function remember(key: string, tried: Selection & { since: number }) {
+  unanswered.set(key, tried)
+  holdUpdate(`to-list ${key}`)
+}
+
+function forget(key: string) {
+  unanswered.delete(key)
+  releaseUpdate(`to-list ${key}`)
+}
 
 /**
  * After this long from the first try the ingredients may have been in the list and bought: sending the same ids again would
@@ -70,17 +82,17 @@ export function ToList({ recipe }: { recipe: Recipe }) {
         setUncertain('before')
         return
       }
-      unanswered.set(key, { items, leftOut, since: earlier?.since ?? Date.now() })
+      remember(key, { items, leftOut, since: earlier?.since ?? Date.now() })
       try {
         const signal = AbortSignal.timeout(TIMEOUT_MS)
         await api(`/recipes/${recipe.id}/to-list`, { method: 'POST', body: { items: chosen }, family: family.id, signal })
       } catch (e) {
         // A refusal says nothing about the tries before it.
-        if (isRefusal(e) && uncertain !== 'now') unanswered.delete(key)
+        if (isRefusal(e) && uncertain !== 'now') forget(key)
         else setUncertain('now')
         throw e
       }
-      unanswered.delete(key)
+      forget(key)
       setAdded(chosen.length)
     })
 

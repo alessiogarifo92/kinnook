@@ -20,13 +20,24 @@ Production is the Worker `kinnook`, the preview is `kinnook-preview`: two Worker
    `workers.dev` addresses only with HTTPS already.
 
 ## Deploy
+Check first:
 ```sh
 npm run verify && npm run test:e2e
-CLOUDFLARE_ENV=preview npm run deploy   # preview
-npm run deploy                          # production
 ```
+The preview:
+```sh
+CLOUDFLARE_ENV=preview npm run deploy
+```
+Production, only after the owner's yes:
+```sh
+npm run deploy
+```
+Always through this script. `wrangler deploy` alone deploys the last build, whatever it was for:
+`CLOUDFLARE_ENV=preview npx wrangler deploy` after a production build deploys **production**.
+
 `npm run deploy` builds, applies the new migrations to the remote database, then deploys the Worker with the app. It stops
-at the first step that fails, so new code never runs on an old database. From a terminal it asks before migrating.
+at the first step that fails, so new code never runs on an old database. It asks nothing on the way: wrangler would
+deploy also after a "no" to the migrations. `npx wrangler d1 migrations list DB --remote` shows beforehand which are new.
 
 For a moment, or for longer if the deploy fails, the old code runs on the new database. So a migration only adds: a
 column or table that is not needed any more goes away in a later deploy. `npx wrangler rollback` brings back the code before

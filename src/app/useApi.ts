@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../lib/api.ts'
+import { api, TIMEOUT_MS } from '../lib/api.ts'
 
 type Options = {
   /** Reads again this often while the app is visible, and also as `whenBack`. */
@@ -26,7 +26,7 @@ export function useApi<T>(path: string, { everyMs, whenBack = everyMs !== undefi
     let latest = 0
     async function load() {
       const started = ++latest
-      const next: Answer<T> = await api<T>(path, family === undefined ? {} : { family }).then(
+      const next: Answer<T> = await api<T>(path, { signal: AbortSignal.timeout(TIMEOUT_MS), ...(family !== undefined && { family }) }).then(
         (data) => ({ key, data }),
         (error: unknown) => ({ key, error }),
       )

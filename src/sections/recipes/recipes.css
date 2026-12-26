@@ -17,8 +17,15 @@
 
 .recipe-steps {
   line-height: 1.6;
-  white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+.recipe-steps p + p {
+  margin-top: var(--space-3);
+}
+
+.choices + .recipe-rows {
+  margin-top: var(--space-3);
 }
 
 .ingredient-fields {

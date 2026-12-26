@@ -1,4 +1,4 @@
-import { Frame, PrimaryButton, SecondaryButton } from '../../app/Frame.tsx'
+import { Frame, PrimaryButton, QuietButton, SecondaryButton } from '../../app/Frame.tsx'
 import { NotFound } from '../../app/NotFound.tsx'
 import { navigate } from '../../app/router.tsx'
 import { useMe } from '../../app/session.tsx'
@@ -59,12 +59,16 @@ function Details({ recipe }: Props) {
       {steps && (
         <>
           <h2>Come si fa</h2>
-          <p className="recipe-steps">{steps}</p>
+          <div className="recipe-steps">
+            {steps.split('\n').filter((line) => line.trim()).map((line, i) => (
+              <p key={i}>{line}</p>
+            ))}
+          </div>
         </>
       )}
       <div className="actions">
         {canShop && <SecondaryButton onClick={change}>Modifica</SecondaryButton>}
-        <SecondaryButton onClick={() => navigate(`${path}/elimina`)}>Elimina</SecondaryButton>
+        <QuietButton onClick={() => navigate(`${path}/elimina`)}>Elimina</QuietButton>
       </div>
     </Frame>
   )

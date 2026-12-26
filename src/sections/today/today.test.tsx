@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from '../../app/App.tsx'
-import { failure, me, offline, stubApi } from '../../test/api.ts'
+import { failure, hanging, me, offline, stubApi } from '../../test/api.ts'
 
 type Routes = Parameters<typeof stubApi>[0]
 
@@ -118,6 +118,29 @@ it.each(['events', 'items', 'balances', 'recipes'])('says that the %s are missin
   expect(calls.map((call) => call.route)).toEqual([route])
   expect(screen.queryByRole('alert')).toBeNull()
   expect(rows()).toHaveLength(5)
+})
+
+it('offers to try again when the answers never arrive', async () => {
+  const ends: AbortController[] = []
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+    ends.push(new AbortController())
+    return ends.at(-1)!.signal
+  })
+  try {
+    await open({ 'GET /me': me, [EVENTS]: hanging, 'GET /items': hanging, 'GET /balances': hanging, 'GET /recipes': hanging })
+    expect(waiting()).toBe(2)
+    await act(async () => ends.forEach((end) => end.abort()))
+    expect(waiting()).toBe(0)
+    expect(screen.getByRole('button', { name: 'Riprova' })).toBeTruthy()
+  } finally {
+    timeout.mockRestore()
+  }
+})
+
+it('has no title over nothing when all that arrived is that there are no recipes', async () => {
+  await open({ ...empty, 'GET /items': offline, 'GET /balances': offline })
+  expect(headings()).toEqual(['Sabato 26 dicembre'])
+  expect(screen.getByRole('alert')).toBeTruthy()
 })
 
 it('offline, opens with the list saved on the phone and one message', async () => {

@@ -41,7 +41,14 @@ async function activate() {
   for (const client of await self.clients.matchAll({ type: 'window' })) client.postMessage({ shellFiles: SHELL.files })
 }
 
-const saved = async (file: string) => (await caches.open(CACHE)).match(file)
+/** Undefined also when the storage of the browser fails: then the app needs the network, as without a worker. */
+async function saved(file: string) {
+  try {
+    return await (await caches.open(CACHE)).match(file)
+  } catch {
+    return undefined
+  }
+}
 
 /** From the network, so that a deploy shows at once; the saved one, the same for every address, if that does not work. */
 async function openPage(request: Request) {

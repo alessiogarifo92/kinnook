@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, serverNow } from './api.ts'
+import { holdUpdate, releaseUpdate } from './update.ts'
+
+vi.mock('./update.ts', () => ({ holdUpdate: vi.fn(), releaseUpdate: vi.fn() }))
 
 function stubFetch(answer: Response | Error) {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => {
@@ -58,6 +61,29 @@ it('gives up when its signal says so', async () => {
   const answer = api('/items', { signal: controller.signal }).catch((e: unknown) => e)
   controller.abort()
   expect(await answer).toMatchObject({ status: 0, code: 'offline' })
+})
+
+it.each([
+  ['an answer', () => new Response(null, { status: 204 })],
+  ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+])('a new version of the app waits for a change until %s has been dealt with', async (_, answer) => {
+  // The tests before this one have changes to release.
+  await new Promise((resolve) => setTimeout(resolve))
+  vi.clearAllMocks()
+  vi.stubGlobal('fetch', async () => answer())
+  await api('/items', { method: 'POST' }).catch(() => {})
+  expect(holdUpdate).toHaveBeenCalledOnce()
+  // What follows the answer, like leaving the form, still belongs to the change.
+  expect(releaseUpdate).not.toHaveBeenCalled()
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(vi.mocked(releaseUpdate).mock.calls).toEqual(vi.mocked(holdUpdate).mock.calls)
+})
+
+it('a new version of the app does not wait for a read', async () => {
+  vi.clearAllMocks()
+  stubFetch(Response.json({}))
+  await api('/items')
+  expect(holdUpdate).not.toHaveBeenCalled()
 })
 
 describe('serverNow', () => {

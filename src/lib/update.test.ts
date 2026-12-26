@@ -53,6 +53,18 @@ it.each([
   expect(isUpdateReady()).toBe(expected)
 })
 
+it('waits while something holds it', async () => {
+  const { isUpdateReady, holdUpdate, releaseUpdate } = await start()
+  announce({ shellFiles: ['/'] })
+  holdUpdate('one')
+  holdUpdate('two')
+  holdUpdate('two')
+  releaseUpdate('one')
+  expect(isUpdateReady()).toBe(false)
+  releaseUpdate('two')
+  expect(isUpdateReady()).toBe(true)
+})
+
 it('ignores other messages', async () => {
   const { isUpdateReady } = await start()
   announce(null)

@@ -14,7 +14,8 @@
 - Deploy: wrangler; needs a Cloudflare API token from the owner. Migrations first, then the code (`docs/deploy.md`).
 - Offline shell: a service worker (`sw/`) keeps the page, scripts, styles and fonts of one build, in a cache of its own, and
   never an answer of `/api`. Pages come from the network first, the saved one after 3 seconds without an answer. An open app
-  with an older version loads again at the next change of screen (`src/lib/update.ts`).
+  with an older version loads again at the next change of screen, but not while a change is being sent or its answer is
+  unknown (`src/lib/update.ts`).
 - Oggi has no endpoint of its own: it reads events, items, balances and recipes, the items once a minute. Its recipe
   changes every day and is the same for the whole family. Events, balances and recipes are not kept for offline use.
 

@@ -1,3 +1,5 @@
+import { holdUpdate, releaseUpdate } from './update.ts'
+
 /** `status` is 0 when no answer arrived. `code` is the `error` field sent by the Worker, or one of the two below. */
 export class ApiError extends Error {
   readonly status: number
@@ -45,7 +47,20 @@ function compareClocks(res: Response, sentAt: number) {
 export const TIMEOUT_MS = 10_000
 
 /** Calls `/api{path}` and returns the JSON answer; anything else is thrown as an ApiError. */
-export async function api<T>(path: string, { method = 'GET', body, signal, family }: Options = {}): Promise<T> {
+export async function api<T>(path: string, options: Options = {}): Promise<T> {
+  if ((options.method ?? 'GET') === 'GET') return call<T>(path, options)
+  // Loading a new version of the app would abort the change, or leave its form on screen meanwhile.
+  const change = {}
+  holdUpdate(change)
+  try {
+    return await call<T>(path, options)
+  } finally {
+    // Not before the caller has dealt with the answer.
+    setTimeout(releaseUpdate, 0, change)
+  }
+}
+
+async function call<T>(path: string, { method = 'GET', body, signal, family }: Options): Promise<T> {
   const headers = {
     ...(body !== undefined && { 'Content-Type': 'application/json' }),
     ...(family !== undefined && { 'X-Family-Id': family }),

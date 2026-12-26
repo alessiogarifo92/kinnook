@@ -29,8 +29,8 @@ export function Today() {
   const recipe = recipes.data?.[dayNumber(today) % recipes.data.length]
 
   const reminders = [items, balances, recipes]
-  const missing = reminders.filter(({ data }) => data === undefined)
-  const waiting = missing.some(({ error }) => error === undefined)
+  const waiting = reminders.some(({ data, error }) => data === undefined && error === undefined)
+  const hasReminders = items.data !== undefined || own !== undefined || recipe !== undefined
   const failed = [events, ...reminders].filter(({ error }) => error !== undefined)
 
   return (
@@ -48,7 +48,7 @@ export function Today() {
       )}
       {!events.occurrences && (events.error === undefined ? <Wait /> : <p>Gli impegni di oggi non sono arrivati.</p>)}
 
-      {(waiting || missing.length < reminders.length) && (
+      {(waiting || hasReminders) && (
         <section className="reminders">
           <h2>Da non dimenticare</h2>
           <ul className="rows">

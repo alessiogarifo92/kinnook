@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../app/App.tsx'
+import * as update from '../../lib/update.ts'
 import { navigate } from '../../app/router.tsx'
 import { MAX_NAME, MAX_QTY } from '../shopping/limits.ts'
 import { failure, me, noContent, offline, stubApi } from '../../test/api.ts'
@@ -78,7 +79,13 @@ describe('recipe', () => {
     await open('/ricette/r1')
     expect(headings()).toEqual(['Ingredienti per 4', 'Come si fa'])
     expect(rows()).toEqual(['Melanzane2', 'Ricotta salata100 g', 'Basilico'])
-    expect(screen.getByText(/Prepara il sugo/).textContent).toBe(norma.steps)
+    const steps = [...document.querySelectorAll('.recipe-steps p')].map((p) => p.textContent)
+    expect(steps).toEqual(norma.steps.split('\n'))
+  })
+
+  it('has a paragraph for each step, whatever the empty lines', async () => {
+    await open('/ricette/r1', { [ONE]: { ...norma, steps: 'Uno.\n\n  \nDue.\n' } })
+    expect([...document.querySelectorAll('.recipe-steps p')].map((p) => p.textContent)).toEqual(['Uno.', 'Due.'])
   })
 
   it('without ingredients has nothing to add to the shopping list', async () => {
@@ -359,9 +366,14 @@ describe('add to the shopping list', () => {
     let answer: () => Response | Promise<Response> = offline
     let saved: object = norma
     const calls = await open('/ricette/r1/spesa', { [TO_LIST]: () => answer(), [ONE]: () => Response.json(saved) })
+    const hold = vi.spyOn(update, 'holdUpdate')
+    const release = vi.spyOn(update, 'releaseUpdate')
     fireEvent.click(box(/Ricotta/))
     tap('Aggiungi 2 ingredienti')
     await alert()
+    // Loading the app again would forget them.
+    expect(hold).toHaveBeenCalledWith('to-list f1 r1')
+    expect(release).not.toHaveBeenCalledWith('to-list f1 r1')
     // To another section, to see whether they are there.
     act(() => navigate('/spesa'))
     saved = { ...norma, ingredients: [{ name: 'Aglio', qty: null }] }
@@ -374,6 +386,7 @@ describe('add to the shopping list', () => {
     await screen.findByText('2 ingredienti aggiunti alla spesa')
     const [first, second] = sent(calls, TO_LIST)
     expect(second).toEqual(first)
+    expect(release).toHaveBeenCalledWith('to-list f1 r1')
     // Now it is over: the next time starts from the recipe.
     tap('Torna alla ricetta')
     tap('Aggiungi alla spesa')

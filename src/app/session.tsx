@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, ApiError, SESSION_CHANGED } from '../lib/api.ts'
+import { api, ApiError, SESSION_CHANGED, TIMEOUT_MS } from '../lib/api.ts'
 import { forgetMe, savedMe, saveMe, type Me } from '../lib/me.ts'
 
 type Session =
@@ -29,6 +29,9 @@ const Context = createContext<SessionContext>({
   signIn: () => {},
   logOut: async () => {},
 })
+
+/** How long a cold start waits for the network when the family is saved on the device. */
+const SAVED_WAIT_MS = 3000
 
 export const useSession = () => useContext(Context)
 
@@ -73,7 +76,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const started = ++version.current
     let next: Session | null
     try {
-      next = { status: 'in', me: await api<Me>('/me') }
+      const canOpen = latest.current.status === 'loading' && savedMe() !== null
+      const signal = AbortSignal.timeout(canOpen ? SAVED_WAIT_MS : TIMEOUT_MS)
+      next = { status: 'in', me: await api<Me>('/me', { signal }) }
     } catch (error) {
       const signedOut = error instanceof ApiError && error.status === 401
       next = signedOut ? whenSignedOut(latest.current) : whenUnreachable(latest.current, error)

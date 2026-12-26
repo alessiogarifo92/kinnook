@@ -138,6 +138,23 @@
   cursor: pointer;
 }
 
+.quiet {
+  align-self: center;
+  min-height: var(--touch);
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--section);
+  font: 700 var(--text-s) / 1.2 var(--font-title);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.secondary + .quiet {
+  margin-top: var(--space-2);
+}
+
 .rows {
   margin: 0;
   padding: 0;

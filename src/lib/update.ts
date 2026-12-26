@@ -3,8 +3,14 @@
 // if they are not those of this page, the next change of screen loads the page again. Nothing being typed is lost.
 
 let ready = false
-/** Whether this page is older than the version saved on the device. */
-export const isUpdateReady = () => ready
+const holds = new Set<unknown>()
+
+/** Whether this page is older than the version saved on the device, and loading it again now would lose nothing. */
+export const isUpdateReady = () => ready && holds.size === 0
+
+/** Keeps this version going while the page has something that only it knows, until `releaseUpdate` with the same key. */
+export const holdUpdate = (key: unknown) => void holds.add(key)
+export const releaseUpdate = (key: unknown) => void holds.delete(key)
 
 export function loadPage(path: string, replace: boolean) {
   if (replace) window.location.replace(path)

@@ -16,7 +16,11 @@ export const failure = (status: number, error: string) => () => Response.json({ 
 export const signedOut = failure(401, 'signed_out')
 export const offline = () => Promise.reject(new TypeError('Failed to fetch'))
 
-type Answer = object | (() => Response | Promise<Response>)
+/** Never answers: the call ends only when its signal says so. */
+export const hanging = ({ signal }: RequestInit) =>
+  new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)))
+
+type Answer = object | ((init: RequestInit) => Response | Promise<Response>)
 
 /**
  * Answers the API calls of a test. Keys are `METHOD /path`; a value is the JSON of a 200, or a function that makes the
@@ -29,7 +33,7 @@ export function stubApi(routes: Record<string, Answer>) {
     calls.push({ route, body: init.body === undefined ? undefined : JSON.parse(init.body as string) })
     const answer = routes[route]
     if (answer === undefined) return Response.json({ error: 'not_found' }, { status: 404 })
-    return typeof answer === 'function' ? answer() : Response.json(answer)
+    return typeof answer === 'function' ? answer(init) : Response.json(answer)
   })
   return calls
 }

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { api } from '../lib/api.ts'
-import { failure, luca, marta, me, noContent, offline, signedOut, stubApi } from '../test/api.ts'
+import { failure, hanging, luca, marta, me, noContent, offline, signedOut, stubApi } from '../test/api.ts'
 import { App } from './App.tsx'
 import { SessionProvider, useMe, useSession } from './session.tsx'
 
@@ -120,6 +120,32 @@ describe('a device that was connected', () => {
     await start(answer)
     expect(screen.getByRole('button', { name: 'Aggiungi' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'La tua famiglia' }).textContent).toBe('M')
+  })
+
+  it('opens from what is saved when the network hangs, without waiting as long as a new device', async () => {
+    const waits: { ms: number; end: AbortController }[] = []
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      waits.push({ ms, end: new AbortController() })
+      return waits.at(-1)!.end.signal
+    })
+    try {
+      const first = await start(hanging)
+      expect(title()).toBe('Oggi')
+      await act(async () => waits[0]!.end.abort())
+      expect(screen.getByText(/senza connessione/)).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Riprova' })).toBeTruthy()
+      first.unmount()
+
+      await connect()
+      const before = waits.length
+      await start(hanging)
+      expect(screen.queryByRole('button', { name: 'Aggiungi' })).toBeNull()
+      await act(async () => waits[before]!.end.abort())
+      expect(screen.getByRole('button', { name: 'Aggiungi' })).toBeTruthy()
+      expect([waits[0]!.ms, waits[before]!.ms]).toEqual([10_000, 3000])
+    } finally {
+      timeout.mockRestore()
+    }
   })
 
   it('is told when it was disconnected, and does not open offline any more', async () => {
