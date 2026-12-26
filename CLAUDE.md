@@ -13,7 +13,10 @@ This project relies on the shared repo `alessiogarifo92/claude-skills` (skills, 
    Claude Code detects agent files added to an existing `~/.claude/agents/` without a restart, but not when that directory did not exist at session start (typical in a fresh container). Then either restart the session once, or use the fallback above for this session. `templates/session-start-hook.sh` can install everything before the session starts (best effort).
 4. If the attach fails, say so in visible text and ask the user how to proceed. Never continue silently without the rules.
 
-Run / preview (manual gate): to be set in ticket 0 (CI and preview).
+Run / preview (manual gate): from the checkout or worktree under test, `npm ci && npm run dev`, then open http://localhost:5173 (app, API and local D1),
+plus the phone screenshots of the Playwright smoke (`npm run test:e2e`, saved in `test-results/screens/` and attached to every CI run).
+The hosted preview (Cloudflare `preview` environment in `wrangler.jsonc`) is wired later, only after the owner grants Cloudflare access.
+Push gate: `npm run verify` and `npm run test:e2e`; where only Chromium is installed, `PW_IPHONE_BROWSER=chromium npm run test:e2e -- --trace off`.
 
 Repo visibility: public (standard GitHub-hosted runners are free; a CI job that does not start is a real problem to investigate). Never commit personal data, family names, tokens or invite links.
 

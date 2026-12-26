@@ -1,0 +1,5 @@
+# Everything is revalidated on each load (a 304 when unchanged), so a deploy is visible at once.
+# Not `immutable` on /assets: during a rollout a missing file gets index.html with status 200, and an
+# immutable copy of that would break the app on that device for good.
+/*
+  Cache-Control: no-cache
