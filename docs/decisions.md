@@ -23,5 +23,5 @@
 Delegated by the owner; see docs/architecture.md. Supabase free rejected: pauses after a week idle.
 
 ## Design
-Three drafts: https://claude.ai/artifact/M4v4t2VbTNwTLrKZdd5bM8 — A plus B was picked by delegation, then rejected by the owner as too generic; new pick pending, see ../DESIGN.md.
+Three drafts: https://claude.ai/artifact/M4v4t2VbTNwTLrKZdd5bM8 — A plus B was picked by delegation, then rejected by the owner as too generic; then the owner picked H (card folders), see ../DESIGN.md.
 No real competitor screenshots: the session's network blocks the Play Store image host.
