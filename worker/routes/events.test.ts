@@ -11,11 +11,11 @@ const lesson = (by: TestMember, change: Event = {}) => ({
 })
 /** What a form just opened on an event that nobody changed sends. */
 const change = (by: TestMember, fields: Event = {}) => ({ ...lesson(by, fields), version: 1, saveId: crypto.randomUUID() })
-const post = (by: TestMember, body: unknown) => by.call('/events', { method: 'POST', body })
+const post = (by: TestMember, body: object) => by.call('/events', { method: 'POST', body: { id: crypto.randomUUID(), ...body } })
 const create = async (by: TestMember, change: Event = {}) => {
-  const res = await post(by, lesson(by, change))
-  expect(res.status).toBe(201)
-  return (await res.json<{ id: string }>()).id
+  const id = crypto.randomUUID()
+  expect((await post(by, { id, ...lesson(by, change) })).status).toBe(204)
+  return id
 }
 const list = async (by: TestMember, from: string, to: string) =>
   (await (await by.call(`/events?from=${from}&to=${to}`)).json<{ occurrences: Occurrence[] }>()).occurrences
@@ -117,6 +117,51 @@ describe('creating and listing', () => {
     expect(await stored(ours.familyId)).toEqual({ events: 0, members: 0, exceptions: 0 })
   })
 
+  it.each([undefined, 7, '', 'a b', 'a'.repeat(65)])('refuses the id %j', async (id) => {
+    const { ours } = await createTwoFamilies()
+    await expectError(await post(ours, { ...lesson(ours), id }), 400, 'invalid_event')
+    expect(await stored(ours.familyId)).toEqual({ events: 0, members: 0, exceptions: 0 })
+  })
+
+  it('adds one event when the same form is sent again, also with a correction', async () => {
+    const { ours } = await createTwoFamilies()
+    const luca = await createMember(ours.familyId, 'Luca')
+    const id = crypto.randomUUID()
+    expect((await post(ours, { ...lesson(ours), id })).status).toBe(204)
+    expect(await (await ours.call(`/events/${id}`)).json()).toMatchObject({ version: 1 })
+    expect((await post(ours, { ...lesson(ours), id })).status).toBe(204)
+    expect(await days(ours, '2027-01-11', '2027-01-18')).toEqual(['2027-01-11 Nuoto', '2027-01-18 Nuoto'])
+    expect((await post(ours, { ...lesson(luca, { title: 'Corsa', date: '2027-01-12' }), id })).status).toBe(204)
+    expect(await list(ours, '2027-01-11', '2027-01-18')).toMatchObject([{ date: '2027-01-12', title: 'Corsa', memberIds: [luca.memberId] }])
+    expect(await stored(ours.familyId)).toEqual({ events: 1, members: 1, exceptions: 0 })
+  })
+
+  it('adds one event when the same form arrives more times together', async () => {
+    const { ours } = await createTwoFamilies()
+    const body = { ...lesson(ours), id: crypto.randomUUID() }
+    const answers = await Promise.all([post(ours, body), post(ours, body), post(ours, body)])
+    expect(answers.map(({ status }) => status)).toEqual([204, 204, 204])
+    expect(await stored(ours.familyId)).toEqual({ events: 1, members: 1, exceptions: 0 })
+  })
+
+  it('does not undo what somebody has made of the event when the form is sent again', async () => {
+    const { ours } = await createTwoFamilies()
+    const luca = await createMember(ours.familyId, 'Luca')
+    const body = { ...lesson(ours), id: crypto.randomUUID() }
+    await post(ours, body)
+    expect((await luca.call(`/events/${body.id}`, { method: 'PUT', body: change(luca, { title: 'Corsa' }) })).status).toBe(204)
+    await expectError(await post(ours, body), 409, 'event_already_saved')
+    expect(await list(ours, '2027-01-11', '2027-01-11')).toMatchObject([{ title: 'Corsa', memberIds: [luca.memberId] }])
+  })
+
+  it('stays as it was when the form is sent again with somebody who was removed', async () => {
+    const { ours, theirs } = await createTwoFamilies()
+    const body = { ...lesson(ours), id: crypto.randomUUID() }
+    await post(ours, body)
+    await expectError(await post(ours, { ...body, title: 'Corsa', memberIds: [theirs.memberId] }), 404, 'member_not_found')
+    expect(await list(ours, '2027-01-11', '2027-01-11')).toMatchObject([{ title: 'Nuoto', memberIds: [ours.memberId] }])
+  })
+
   it.each(['', '?from=2027-01-01', '?from=2027-01-02&to=2027-01-01', '?from=2027-01-01&to=2027-02-30', '?from=2027-01-01&to=2028-01-01'])(
     'refuses the range %j',
     async (query) => {
@@ -178,6 +223,60 @@ describe('one occurrence', () => {
     const statuses = (await Promise.all([save(), save(), save()])).map(({ status }) => status)
     expect(statuses.toSorted()).toEqual([200, 404, 404])
     expect(await stored(ours.familyId)).toEqual({ events: 2, members: 2, exceptions: 1 })
+  })
+
+  describe('changed again by the same form, whose answer was lost,', () => {
+    const save = (by: TestMember, id: string, body: object) => by.call(at(id, '2027-01-18'), { method: 'PUT', body })
+
+    it('is saved, also with a correction', async () => {
+      const { ours } = await createTwoFamilies()
+      const luca = await createMember(ours.familyId, 'Luca')
+      const id = await create(ours)
+      const form = change(ours, { title: 'Gara' })
+      const first = await (await save(ours, id, form)).json()
+      const again = await save(ours, id, form)
+      expect(again.status).toBe(200)
+      expect(await again.json()).toEqual(first)
+      const corrected = { ...form, title: 'Finale', date: '2027-01-19', memberIds: [luca.memberId] }
+      expect((await save(ours, id, corrected)).status).toBe(200)
+      expect(await list(ours, '2027-01-18', '2027-01-24')).toMatchObject([
+        { date: '2027-01-19', title: 'Finale', repeats: false, memberIds: [luca.memberId] },
+      ])
+      expect(await stored(ours.familyId)).toEqual({ events: 2, members: 2, exceptions: 1 })
+    })
+
+    it('is saved once when the tries arrive together', async () => {
+      const { ours } = await createTwoFamilies()
+      const id = await create(ours)
+      const form = change(ours, { title: 'Gara' })
+      const answers = await Promise.all([save(ours, id, form), save(ours, id, form), save(ours, id, form)])
+      expect(answers.map(({ status }) => status)).toEqual([200, 200, 200])
+      expect(await stored(ours.familyId)).toEqual({ events: 2, members: 2, exceptions: 1 })
+    })
+
+    it('is saved also when the series has changed in the meantime', async () => {
+      const { ours } = await createTwoFamilies()
+      const id = await create(ours)
+      const form = change(ours, { title: 'Gara', date: '2027-01-18' })
+      await save(ours, id, form)
+      expect((await ours.call(`/events/${id}`, { method: 'PUT', body: change(ours, { date: '2027-01-12' }) })).status).toBe(204)
+      expect((await save(ours, id, form)).status).toBe(200)
+      expect(await days(ours, '2027-01-11', '2027-01-26')).toEqual(['2027-01-12 Nuoto', '2027-01-18 Gara', '2027-01-26 Nuoto'])
+    })
+
+    it('does not undo what somebody has made of it', async () => {
+      const { ours } = await createTwoFamilies()
+      const luca = await createMember(ours.familyId, 'Luca')
+      const id = await create(ours)
+      const form = change(ours, { title: 'Gara' })
+      const one = (await (await save(ours, id, form)).json<{ id: string }>()).id
+      const theirs = change(luca, { title: 'Finale', date: '2027-01-18', repeat: null })
+      expect((await luca.call(`/events/${one}`, { method: 'PUT', body: theirs })).status).toBe(204)
+      await expectError(await save(ours, id, form), 409, 'event_already_saved')
+      expect(await days(ours, '2027-01-18', '2027-01-18')).toEqual(['2027-01-18 Finale'])
+      await ours.call(`/events/${one}`, { method: 'DELETE' })
+      await expectError(await save(ours, id, form), 404, 'event_not_found')
+    })
   })
 
   it('stays as it is when the change is refused', async () => {

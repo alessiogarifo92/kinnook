@@ -379,6 +379,28 @@ describe('expense page', () => {
     expect(sent(calls, 'PUT')[1]!.body).toEqual(sent(calls, 'PUT')[0]!.body)
   })
 
+  it.each([
+    ['/conti/nuova', 'POST', '/expenses'],
+    ['/conti/spesa/x1/modifica', 'PUT', '/expenses/x1'],
+  ])('%s does not wait for an answer for ever', async (address, method, url) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    await open(address, { [`${method} ${url}`]: noContent })
+    timeout.mockClear()
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    tap('Salva spesa')
+    const signal = expect.any(AbortSignal)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(`/api${url}`, expect.objectContaining({ method, signal })))
+    expect(timeout).toHaveBeenCalledWith(10_000)
+  })
+
+  it('does not wait for ever for the expense as it is now', async () => {
+    await open('/conti/spesa/x1/modifica', { 'PUT /expenses/x1': failure(409, 'expense_changed') })
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    tap('Salva spesa')
+    await screen.findByRole('alert')
+    expect(fetch).toHaveBeenLastCalledWith('/api/expenses/x1', expect.objectContaining({ method: 'GET', signal: expect.any(AbortSignal) }))
+  })
+
   it('keeps somebody this phone does not know yet', async () => {
     const shares = [{ memberId: 'm1', cents: 1000 }, { memberId: 'm7', cents: 1000 }, { memberId: 'm8', cents: 1000 }]
     const calls = await open('/conti/spesa/x2/modifica', {

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../app/App.tsx'
 import { navigate } from '../../app/router.tsx'
 import { MAX_NAME, MAX_QTY } from '../shopping/limits.ts'
@@ -143,6 +143,20 @@ describe('new recipe', () => {
     tap('Salva ricetta')
     expect(await alert()).toMatch(/già stata salvata.*qualcuno l’ha cambiata/)
     expect(value('Nome')).toBe('Frittata')
+  })
+
+  it.each([
+    ['/ricette/nuova', 'POST', '/recipes'],
+    ['/ricette/r1/modifica', 'PUT', '/recipes/r1'],
+  ])('%s does not wait for an answer for ever', async (address, method, url) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    await open(address, { [`${method} ${url}`]: noContent })
+    timeout.mockClear()
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    tap('Salva ricetta')
+    const signal = expect.any(AbortSignal)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(`/api${url}`, expect.objectContaining({ method, signal })))
+    expect(timeout).toHaveBeenCalledWith(10_000)
   })
 
   it('takes no more letters than an item of the shopping list', async () => {
@@ -364,6 +378,52 @@ describe('add to the shopping list', () => {
     tap('Torna alla ricetta')
     tap('Aggiungi alla spesa')
     expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  })
+
+  // What was added by a lost try may have been bought in the meantime: sending it again would add nothing.
+  describe('starts over some minutes after a try without an answer', () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-26T09:00:00Z') }))
+    afterEach(() => vi.useRealTimers())
+
+    it.each([
+      ['on the page left open', () => tap('Aggiungi 2 ingredienti')],
+      ['when the page is opened again', () => {
+        act(() => navigate('/spesa'))
+        act(() => navigate('/ricette/r1/spesa'))
+      }],
+    ])('%s', async (_, goOn) => {
+      let answer: () => Response | Promise<Response> = offline
+      const calls = await open('/ricette/r1/spesa', { [TO_LIST]: () => answer() })
+      fireEvent.click(box(/Ricotta/))
+      tap('Aggiungi 2 ingredienti')
+      await alert()
+      answer = noContent
+      vi.setSystemTime(new Date('2026-12-26T09:03:00Z'))
+      goOn()
+      expect(await screen.findByText(/Guarda nella spesa/)).toBeTruthy()
+      // Nothing is sent before the member has read it.
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(sent(calls, TO_LIST)).toHaveLength(1)
+      expect(checked()).toEqual([true, true, true])
+      fireEvent.click(box(/Basilico/))
+      tap('Aggiungi 2 ingredienti')
+      await screen.findByText('2 ingredienti aggiunti alla spesa')
+      const [first, second] = (sent(calls, TO_LIST) as Sent[]).map(({ items }) => items.map(({ id }) => id))
+      expect(second!.filter((id) => first!.includes(id))).toEqual([])
+    })
+
+    it('counting from the first try', async () => {
+      const calls = await open('/ricette/r1/spesa', { [TO_LIST]: offline })
+      for (const minute of ['00', '01']) {
+        vi.setSystemTime(new Date(`2026-12-26T09:${minute}:30Z`))
+        tap('Aggiungi 3 ingredienti')
+        await alert()
+      }
+      vi.setSystemTime(new Date('2026-12-26T09:02:45Z'))
+      tap('Aggiungi 3 ingredienti')
+      await screen.findByText(/Guarda nella spesa/)
+      expect(sent(calls, TO_LIST)).toHaveLength(2)
+    })
   })
 
   it('can be chosen again after a refusal, which added nothing', async () => {

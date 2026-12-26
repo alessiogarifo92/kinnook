@@ -12,7 +12,9 @@ const newLink = async (by: TestMember) => (await (await by.call('/calendar-link'
 const feed = (token: string) => call(`/ics/${token}`, { headers: { Origin: '' } })
 const create = async (by: TestMember, change: Record<string, unknown> = {}) => {
   const body = { title: 'Nuoto', date: '2027-01-11', time: '17:00', repeat: 'weekly', repeatUntil: null, memberIds: [by.memberId], ...change }
-  return (await (await by.call('/events', { method: 'POST', body })).json<{ id: string }>()).id
+  const id = crypto.randomUUID()
+  await by.call('/events', { method: 'POST', body: { id, ...body } })
+  return id
 }
 
 it('serves the events of the family to who has the link, without a session', async () => {

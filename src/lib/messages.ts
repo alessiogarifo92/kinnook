@@ -22,6 +22,7 @@ const messages = new Map([
   ['no_members', 'Scegli almeno una persona.'],
   ['event_not_found', 'Questo evento non c’è più.'],
   ['event_changed', 'Intanto qualcuno ha cambiato questo evento, e la tua modifica non è stata salvata. Qui lo vedi com’è adesso: se serve, cambialo di nuovo.'],
+  ['event_already_saved', 'Questo evento era già stato salvato, e poi qualcuno l’ha cambiato. Quello che hai scritto qui non è stato salvato: per correggerlo, aprilo dall’agenda.'],
   ['invalid_amount', 'Scrivi quanto è costato, per esempio 12,50.'],
   ['invalid_expense_title', 'Scrivi che cosa avete pagato, al massimo 100 lettere.'],
   ['invalid_shares', 'Le parti di ciascuno devono fare il totale della spesa.'],

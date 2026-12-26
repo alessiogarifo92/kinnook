@@ -6,8 +6,9 @@ import { MemberChip } from '../../app/Member.tsx'
 import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
 import { addDays, today } from '../../lib/dates.ts'
+import { UNKNOWN } from '../../lib/me.ts'
 import { CATEGORIES, type CategoryId } from './categories.ts'
-import { nameOf, type ExpenseInput } from './expenses.ts'
+import type { ExpenseInput } from './expenses.ts'
 import { formatCents, isEqualSplit, parseCents, splitEqually, toField, type Share } from './money.ts'
 
 type ExpenseFormProps = {
@@ -20,15 +21,11 @@ type ExpenseFormProps = {
   onSave: (input: ExpenseInput) => Promise<void>
 }
 
-/** The avatar of somebody whose color is not known. */
-const UNKNOWN_COLOR = '#222222'
-
 const toFields = (shares: Share[]) => Object.fromEntries(shares.map(({ memberId, cents }) => [memberId, toField(cents)]))
 
 /** How much, what, who paid, when, for whom. The server checks the answers. */
 export function ExpenseForm({ title, back, initial, warning, onSave }: ExpenseFormProps) {
-  const me = useMe()
-  const { family, members } = me
+  const { family, members } = useMe()
   const { busy, error, run } = useAction()
 
   const wasIn = [...new Set([...initial.shares.map(({ memberId }) => memberId), initial.paidBy])]
@@ -36,7 +33,7 @@ export function ExpenseForm({ title, back, initial, warning, onSave }: ExpenseFo
     // Who was removed stays in the expenses they were already in.
     ...members.filter(({ id, removed }) => !removed || wasIn.includes(id)),
     // So does who joined after this phone last read the family: they are the last to arrive.
-    ...wasIn.filter((id) => !members.some((member) => member.id === id)).map((id) => ({ id, name: nameOf(id, me), color: UNKNOWN_COLOR })),
+    ...wasIn.filter((id) => !members.some((member) => member.id === id)).map((id) => ({ id, ...UNKNOWN })),
   ]
 
   const [amount, setAmount] = useState(initial.amountCents === 0 ? '' : toField(initial.amountCents))

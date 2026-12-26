@@ -41,6 +41,9 @@ function compareClocks(res: Response, sentAt: number) {
   clockOffset = server + 1000 < sentAt || server > now ? server - now : 0
 }
 
+/** With a weak signal a call can hang for minutes. Saving, which can be tried again, waits this long for an answer. */
+export const TIMEOUT_MS = 10_000
+
 /** Calls `/api{path}` and returns the JSON answer; anything else is thrown as an ApiError. */
 export async function api<T>(path: string, { method = 'GET', body, signal, family }: Options = {}): Promise<T> {
   const headers = {
@@ -75,7 +78,10 @@ export async function api<T>(path: string, { method = 'GET', body, signal, famil
   return data as T
 }
 
-/** Deletes something. Not finding it counts as done: the answer to an earlier try was lost, or somebody else did it. */
+/**
+ * Deletes something that has its own id. Not finding it counts as done: the answer to an earlier try was lost, or somebody
+ * else did it. Not for one occurrence of an event, which may have been moved.
+ */
 export async function apiDelete(path: string, family: string) {
   try {
     await api(path, { method: 'DELETE', family })

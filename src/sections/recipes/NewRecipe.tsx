@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { navigate } from '../../app/router.tsx'
 import { useMe } from '../../app/session.tsx'
-import { api } from '../../lib/api.ts'
+import { api, TIMEOUT_MS } from '../../lib/api.ts'
 import { RecipeForm } from './RecipeForm.tsx'
 
 export function NewRecipe() {
@@ -14,7 +14,8 @@ export function NewRecipe() {
       back="/ricette"
       initial={{ title: '', servings: null, steps: '', ingredients: [] }}
       onSave={async (input) => {
-        await api('/recipes', { method: 'POST', body: { id, ...input }, family: family.id })
+        const signal = AbortSignal.timeout(TIMEOUT_MS)
+        await api('/recipes', { method: 'POST', body: { id, ...input }, family: family.id, signal })
         navigate('/ricette', { replace: true })
       }}
     />

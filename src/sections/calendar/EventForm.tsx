@@ -6,6 +6,7 @@ import { MemberChip } from '../../app/Member.tsx'
 import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
 import { addDays, today } from '../../lib/dates.ts'
+import { UNKNOWN } from '../../lib/me.ts'
 import { REPEATS, type EventInput } from './events.ts'
 
 type EventFormProps = {
@@ -45,8 +46,12 @@ export function EventForm({ title, back, initial, canRepeat = true, warning, onS
   const losesCancelled =
     isSeries && repeat !== null && (repeat !== initial.repeat || (date !== initial.date && repeat !== 'daily' && repeat !== 'weekly'))
 
-  // A member may be removed while the form is open.
-  const active = members.filter(({ removed }) => !removed)
+  const people = [
+    // A member may be removed while the form is open.
+    ...members.filter(({ removed }) => !removed),
+    // Who joined after this phone last read the family stays in the event.
+    ...initial.memberIds.filter((id) => !members.some((member) => member.id === id)).map((id) => ({ id, ...UNKNOWN })),
+  ]
   const toggle = (id: string) => setWho((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]))
 
   function submit(e: SubmitEvent<HTMLFormElement>) {
@@ -58,7 +63,7 @@ export function EventForm({ title, back, initial, canRepeat = true, warning, onS
         time: allDay ? null : time,
         repeat,
         repeatUntil: repeat && until !== '' ? until : null,
-        memberIds: active.map(({ id }) => id).filter((id) => who.includes(id)),
+        memberIds: people.map(({ id }) => id).filter((id) => who.includes(id)),
       }),
     )
   }
@@ -124,7 +129,7 @@ export function EventForm({ title, back, initial, canRepeat = true, warning, onS
         {repeat && <Field label="Fino al (facoltativo)" type="date" value={until} onChange={(e) => setUntil(e.target.value)} />}
 
         <Choices label="Chi">
-          {active.map((member) => (
+          {people.map((member) => (
             <MemberChip key={member.id} member={member} selected={who.includes(member.id)} onToggle={() => toggle(member.id)} />
           ))}
         </Choices>

@@ -1,10 +1,8 @@
-import { api, ApiError, serverNow } from '../../lib/api.ts'
+import { api, ApiError, serverNow, TIMEOUT_MS } from '../../lib/api.ts'
 import { apply, timeOf, type Change, type Item, type NewItem } from './list.ts'
 
 /** Time between two reads of the list while it is on screen: a change must show on other phones within 5 seconds. */
 export const POLL_MS = 3000
-/** In a shop with a weak signal a call can hang for minutes and hold back everything after it. */
-export const TIMEOUT_MS = 10_000
 
 const KEY = 'kinnook.items.'
 

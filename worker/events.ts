@@ -115,13 +115,14 @@ export async function loadFeedEvents(db: D1Database, familyId: string, now: Date
 const MEMBERS_ACTIVE = `(SELECT count(*) FROM members
   WHERE family_id = ?1 AND removed_at IS NULL AND id IN (SELECT value FROM json_each(?3))) = json_array_length(?3)`
 
-/** Links the members of the JSON array ?3 to the event ?2, only if it has been saved by the form ?4. */
+/** Links the members of the JSON array ?3 to the event ?2, only if it has been saved by the form ?4 and has nobody yet. */
 const linkMembers = (db: D1Database, familyId: string, id: string, members: string, saveId = id) =>
   db
     .prepare(
       `INSERT INTO event_members (family_id, event_id, member_id)
        SELECT e.family_id, e.id, chosen.value FROM events e, json_each(?3) chosen
-       WHERE e.family_id = ?1 AND e.id = ?2 AND e.last_save = ?4 AND ${MEMBERS_ACTIVE}`,
+       WHERE e.family_id = ?1 AND e.id = ?2 AND e.last_save = ?4 AND ${MEMBERS_ACTIVE}
+         AND NOT EXISTS (SELECT 1 FROM event_members WHERE family_id = ?1 AND event_id = ?2)`,
     )
     .bind(familyId, id, members, saveId)
 
@@ -129,16 +130,18 @@ const linkMembers = (db: D1Database, familyId: string, id: string, members: stri
 const INSERT_EVENT = `INSERT INTO events (family_id, id, title, date, time, end_date, all_day, repeat, repeat_until, last_save)
   SELECT ?1, ?2, ?4, ?5, ?6, ?5, ?6 IS NULL, ?7, ?8, ?2 WHERE ${MEMBERS_ACTIVE}`
 
-export async function createEvent(db: D1Database, familyId: string, input: EventInput) {
-  const id = crypto.randomUUID()
+/**
+ * Adds an event. When the id is there already the same form is sent again, maybe with a correction: it is saved, but not
+ * over what somebody has made of the event since.
+ */
+export async function createEvent(db: D1Database, familyId: string, id: string, input: EventInput) {
   const { title, date, time, repeat, repeatUntil } = input
   const members = JSON.stringify(input.memberIds)
   const [created] = await db.batch([
-    db.prepare(INSERT_EVENT).bind(familyId, id, members, title, date, time, repeat, repeatUntil),
+    db.prepare(`${INSERT_EVENT} ON CONFLICT DO NOTHING`).bind(familyId, id, members, title, date, time, repeat, repeatUntil),
     linkMembers(db, familyId, id, members),
   ])
-  if (created!.meta.changes === 0) throw apiError(404, 'member_not_found')
-  return id
+  if (created!.meta.changes === 0) await updateEvent(db, familyId, id, input, { version: null, saveId: id })
 }
 
 /**
@@ -209,8 +212,9 @@ export async function cancelOccurrence(db: D1Database, familyId: string, id: str
 
 /**
  * Changes one occurrence of a repeating event: a new event that does not repeat takes its place, and the day is
- * cancelled in the series. Either both are saved or neither. Returns the id of the new event. The series does not get a new
- * version, so that two people can change two days of it.
+ * cancelled in the series. Either both are saved or neither. Returns the id of the new event, which is the one of the form:
+ * when it is there already the same form is sent again, maybe with a correction, and changes it. The series does not get a
+ * new version, so that two people can change two days of it.
  */
 export async function replaceOccurrence(
   db: D1Database,
@@ -220,8 +224,28 @@ export async function replaceOccurrence(
   input: EventInput,
   basis: Basis,
 ) {
+  const id = basis.saveId
+  try {
+    await takeOccurrence(db, familyId, seriesId, day, input, basis)
+  } catch (e) {
+    const isSaved = await db.prepare('SELECT 1 FROM events WHERE family_id = ? AND id = ?').bind(familyId, id).first()
+    if (!isSaved) throw e
+    await updateEvent(db, familyId, id, { ...input, repeat: null, repeatUntil: null }, { version: null, saveId: id })
+  }
+  return id
+}
+
+/** The first time that a form changes one occurrence. */
+async function takeOccurrence(
+  db: D1Database,
+  familyId: string,
+  seriesId: string,
+  day: string,
+  input: EventInput,
+  basis: Basis,
+) {
   await loadEventOn(db, familyId, seriesId, day)
-  const id = crypto.randomUUID()
+  const id = basis.saveId
   const members = JSON.stringify(input.memberIds)
   const [created] = await db.batch([
     db
@@ -243,15 +267,18 @@ export async function replaceOccurrence(
     await loadEventOn(db, familyId, seriesId, day)
     throw await refusal(db, familyId, seriesId, basis)
   }
-  return id
 }
 
-/** Why a change was not saved: the event is gone, somebody else has changed it, or one of the people is gone. */
+/**
+ * Why a change was not saved: the event is gone, somebody else has changed it, or one of the people is gone. Without a
+ * version the form adds the event, so that it is not there only because of the people.
+ */
 async function refusal(db: D1Database, familyId: string, id: string, { version, saveId }: Basis) {
   const isCurrent = await db
     .prepare('SELECT version IS ? OR last_save IS ? AS is_current FROM events WHERE family_id = ? AND id = ?')
     .bind(version, saveId, familyId, id)
     .first<number>('is_current')
-  if (isCurrent === null) return apiError(404, 'event_not_found')
-  return isCurrent ? apiError(404, 'member_not_found') : apiError(409, 'event_changed')
+  if (isCurrent === null) return apiError(404, version === null ? 'member_not_found' : 'event_not_found')
+  if (isCurrent) return apiError(404, 'member_not_found')
+  return apiError(409, version === null ? 'event_already_saved' : 'event_changed')
 }

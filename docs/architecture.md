@@ -34,7 +34,7 @@ Without a session: `POST /families` (setup secret), `POST /recovery` and `/recov
 invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (with `memberId`: a re-join link),
 `DELETE /members/:id`, `POST /logout`, `/items`, `/events`, `/expenses` and `/recipes` (below), `GET /balances`,
 `POST /settlements`.
-- Events: `GET /events?from=&to=` lists occurrences (62 days at most), `POST /events`, `GET`, `PUT` and `DELETE /events/:id` for every
+- Events: `GET /events?from=&to=` lists occurrences (62 days at most), `POST /events` with an id made by the phone, `GET`, `PUT` and `DELETE /events/:id` for every
   occurrence, `GET`, `PUT` and `DELETE /events/:id/occurrences/:date` for one. Changing one cancels that day and adds a one-off event.
   Moving a daily or weekly series moves its cancelled days by as much; any other move, or a new rhythm, forgets them and the
   form says so. The list finds one-off events by date and series apart, so its cost does not grow with the past.
@@ -46,16 +46,22 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
 
 ## Changes by two people
 - Events, expenses and recipes have a `version`, which their `GET` gives and which grows at every change. `PUT` takes the
-  `version` the form was opened on and a `saveId`, one for each opened form. If somebody else has changed the row since, the
+  `version` the form was opened on and a `saveId`, a new random id for each opened form. If somebody else has changed the row since, the
   answer is 409 `event_changed`, `expense_changed` or `recipe_changed` and nothing is saved. The same `saveId` is accepted
   again, also with a correction: the answer to the first try may have been lost. Without the two fields: 400 `invalid_version`.
-- `POST` of an expense or a recipe with an id already there saves it again only while nobody has changed it with a `PUT`; then
-  it is 409 `expense_already_saved` or `recipe_already_saved`.
+- `POST` of an event, an expense or a recipe with an id already there saves it again only while nobody has changed it with a
+  `PUT`; then it is 409 `event_already_saved`, `expense_already_saved` or `recipe_already_saved`.
 - The app reads again what it changes when the form opens. After a 409 the form says that the change was not saved and starts
   again from what is saved now; if that cannot be read, what was typed stays (`src/app/useChange.ts`).
 - `PUT` of one occurrence takes the `version` of its series. Changing or cancelling one does not give the series a new version,
-  so two people can change two days. The same day changed by both is a 404 for the second.
-- Deleting something that is not there is a 404, which the app takes as done: an earlier answer may have been lost.
+  so two people can change two days. The same day changed by both is a 404 for the second. The one-off event gets the `saveId`
+  as its id: the same form sent again changes that event, by the rules of a `POST`.
+- Deleting something that is not there is a 404, which the app takes as done: an earlier answer may have been lost. Not for one
+  occurrence, which may have been moved: the app says to check the agenda.
+- Forms that save wait 10 seconds for an answer, then the member can try again.
+- Known limits. An earlier try of a form that arrives after a later one of the same form wins: they have the same `saveId`.
+  Changing or cancelling one occurrence does not change the version of its series, so a form for the whole series opened
+  before that is still accepted. A deleted event leaves no row: its first form, sent again after that, adds it again.
 
 ## Expenses
 - `GET /expenses?before=<id>`: 30 at a time from the latest, settlements included; `next` is the `before` of the older ones.
@@ -81,8 +87,9 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
 - `POST /recipes/:id/to-list` `{items: [{id, name, qty}]}` adds the chosen ingredients as the phone shows them, even if
   somebody has changed the recipe in the meantime. The phone makes the ids and keeps them until the answer arrives, so
   a double tap or another try adds nothing twice. Without an answer after 10 seconds they may be in the list or not: the app
-  keeps ids and choice, also if the page is left but not if it is closed, and only lets the member try again. Added again on
-  purpose, the ingredients are new items.
+  keeps ids and choice, also if the page is left but not if it is closed, and only lets the member try again. Two minutes after
+  the first try they may have been bought already, and the same ids would add nothing: the member is told to look at the list,
+  chooses again, and the ids are new. Added again on purpose, the ingredients are new items.
 
 ## Shopping list sync
 - `GET /items`: not deleted, and not checked off for more than a day. `POST /items` `{id, name, qty, aisle, at}`,

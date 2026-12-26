@@ -162,9 +162,21 @@ describe('new event', () => {
     expect(sent(calls, 'POST')).toEqual([
       {
         route: 'POST /events',
-        body: { title: 'Pediatra', date: '2026-12-27', time: '17:00', repeat: null, repeatUntil: null, memberIds: ['m2'] },
+        body: { id: saveId, title: 'Pediatra', date: '2026-12-27', time: '17:00', repeat: null, repeatUntil: null, memberIds: ['m2'] },
       },
     ])
+  })
+
+  it('sends the same id when it is tapped again', async () => {
+    const calls = await open('/agenda/nuovo', { 'POST /events': offline })
+    type('Cosa', 'Pediatra')
+    tap('Salva evento')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/senza connessione/)
+    tap('Salva evento')
+    await vi.waitFor(() => expect(sent(calls, 'POST')).toHaveLength(2))
+    const [first, second] = sent(calls, 'POST').map(({ body }) => body as { id: string })
+    expect(first!.id).toEqual(saveId)
+    expect(second!.id).toBe(first!.id)
   })
 
   it('takes any day, all-day events and a recurrence with an end', async () => {
@@ -182,7 +194,7 @@ describe('new event', () => {
     tap('Salva evento')
     await vi.waitFor(() => expect(path()).toBe('/agenda/2027-01-31'))
     expect(sent(calls, 'POST')[0]!.body).toEqual({
-      title: 'Affitto', date: '2027-01-31', time: null, repeat: 'monthly', repeatUntil: '2027-12-31', memberIds: ['m1'],
+      id: saveId, title: 'Affitto', date: '2027-01-31', time: null, repeat: 'monthly', repeatUntil: '2027-12-31', memberIds: ['m1'],
     })
   })
 
@@ -208,6 +220,7 @@ describe('new event', () => {
     ['invalid_time', /Scegli l’ora/],
     ['no_members', /almeno una persona/],
     ['invalid_repeat_end', /fine/],
+    ['event_already_saved', /già stato salvato.*qualcuno l’ha cambiato/],
   ])('explains %s and keeps what was typed', async (code, message) => {
     await open('/agenda/nuovo', { 'POST /events': failure(400, code) })
     type('Cosa', 'Pediatra')
@@ -281,6 +294,20 @@ describe('event page', () => {
         body: { title: 'Nuoto', date: '2026-12-28', time: '18:30', repeat: null, repeatUntil: null, memberIds: ['m2'], version: 3, saveId },
       },
     ])
+  })
+
+  it('keeps somebody this phone does not know yet, until they are taken out', async () => {
+    const calls = await open('/agenda/evento/e2/2026-12-28/modifica/tutte', {
+      [ON_SERIES]: { ...series, memberIds: ['m2', 'm3', 'm7'] }, 'PUT /events/e2': offline,
+    })
+    // Anna was removed: she is not offered, and is not saved again.
+    expect(pressed('Chi')).toEqual(['LLuca', 'QQualcuno'])
+    tap('Salva evento')
+    await screen.findByRole('alert')
+    tap('Qualcuno')
+    tap('Salva evento')
+    await vi.waitFor(() => expect(sent(calls, 'PUT')).toHaveLength(2))
+    expect(sent(calls, 'PUT').map(({ body }) => (body as { memberIds: string[] }).memberIds)).toEqual([['m2', 'm7'], ['m2']])
   })
 
   it('changes every occurrence, from the first day of the series', async () => {
@@ -408,12 +435,45 @@ describe('event page', () => {
 
   it.each([
     ['e1/2026-12-26', 'Sì, elimina', 'DELETE /events/e1'],
-    ['e2/2026-12-28', 'Solo lunedì 28 dicembre', 'DELETE /events/e2/occurrences/2026-12-28'],
     ['e2/2026-12-28', 'Tutte le volte', 'DELETE /events/e2'],
   ])('%s counts as deleted when it is gone already: %s', async (address, choice, route) => {
     await open(`/agenda/evento/${address}/elimina`, { [route]: failure(404, 'event_not_found') })
     tap(choice)
     await vi.waitFor(() => expect(path()).toBe(`/agenda/${address.slice(3)}`))
+  })
+
+  it('does not say that one occurrence is deleted when it is not on that day: it may have been moved', async () => {
+    await open('/agenda/evento/e2/2026-12-28/elimina', { 'DELETE /events/e2/occurrences/2026-12-28': failure(404, 'event_not_found') })
+    tap('Solo lunedì 28 dicembre')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/non è più in questo giorno.*eliminato.*spostato.*Controlla l’agenda/)
+    expect(path()).toBe('/agenda/evento/e2/2026-12-28/elimina')
+    tap('Vai all’agenda')
+    expect(path()).toBe('/agenda/2026-12-28')
+  })
+
+  it('says when one occurrence could not be deleted, and tries again', async () => {
+    let answer: () => Response | Promise<Response> = offline
+    await open('/agenda/evento/e2/2026-12-28/elimina', { 'DELETE /events/e2/occurrences/2026-12-28': () => answer() })
+    tap('Solo lunedì 28 dicembre')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/senza connessione/)
+    answer = noContent
+    tap('Solo lunedì 28 dicembre')
+    await vi.waitFor(() => expect(path()).toBe('/agenda/2026-12-28'))
+  })
+
+  it.each([
+    ['/agenda/nuovo', 'POST /events'],
+    ['/agenda/evento/e1/2026-12-26/modifica', 'PUT /events/e1'],
+  ])('%s does not wait for an answer for ever', async (address, route) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    await open(address, { [route]: noContent })
+    timeout.mockClear()
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    tap('Salva evento')
+    const [method, url] = route.split(' ')
+    const signal = expect.any(AbortSignal)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(`/api${url}`, expect.objectContaining({ method, signal })))
+    expect(timeout).toHaveBeenCalledWith(10_000)
   })
 
   it.each([

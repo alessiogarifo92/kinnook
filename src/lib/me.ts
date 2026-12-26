@@ -9,6 +9,9 @@ export type Me = {
   members: Member[]
 }
 
+/** How to show somebody who has just joined, before this phone knows them. */
+export const UNKNOWN = { name: 'Qualcuno', color: '#222222' }
+
 const KEY = 'kinnook.me'
 
 // The last answer of `GET /me` stays on the device, so that the app opens without a connection. Storage can be full or

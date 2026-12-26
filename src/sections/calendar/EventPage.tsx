@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Frame, PrimaryButton, SecondaryButton } from '../../app/Frame.tsx'
 import { MemberChip } from '../../app/Member.tsx'
 import { NotFound } from '../../app/NotFound.tsx'
@@ -6,7 +7,7 @@ import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
 import { useApi } from '../../app/useApi.ts'
 import { useChange } from '../../app/useChange.ts'
-import { apiDelete, ApiError } from '../../lib/api.ts'
+import { api, apiDelete, ApiError } from '../../lib/api.ts'
 import { longDate } from '../../lib/dates.ts'
 import { errorMessage } from '../../lib/messages.ts'
 import { EventForm } from './EventForm.tsx'
@@ -136,12 +137,34 @@ function Change({ event: opened, day, onlyThis = false }: EventProps & { onlyThi
 function Delete({ event, day }: EventProps) {
   const { family } = useMe()
   const { busy, error, run } = useAction()
-  const remove = (path: string) =>
+  /** Whether the event is no longer on this day. */
+  const [missing, setMissing] = useState(false)
+  const toDay = () => navigate(dayPath(day), { replace: true })
+  const all = () =>
     void run(async () => {
-      await apiDelete(path, family.id)
-      navigate(dayPath(day), { replace: true })
+      await apiDelete(`/events/${event.id}`, family.id)
+      toDay()
     })
-  const all = () => remove(`/events/${event.id}`)
+  const onlyThis = () =>
+    void run(async () => {
+      try {
+        await api(`/events/${event.id}/occurrences/${day}`, { method: 'DELETE', family: family.id })
+      } catch (e) {
+        if (!(e instanceof ApiError && e.code === 'event_not_found')) throw e
+        // Deleted by an earlier try whose answer was lost, or moved by somebody else: only the list can tell.
+        setMissing(true)
+        return
+      }
+      toDay()
+    })
+
+  if (missing) {
+    return (
+      <Frame title="Elimina evento" back={dayPath(day)} primary={<PrimaryButton onClick={toDay}>Vai all’agenda</PrimaryButton>}>
+        <p role="alert">Questo evento non è più in questo giorno: forse è già stato eliminato, o qualcuno l’ha spostato. Controlla l’agenda.</p>
+      </Frame>
+    )
+  }
 
   return (
     <Frame
@@ -150,7 +173,7 @@ function Delete({ event, day }: EventProps) {
       error={error}
       primary={
         event.repeat ? (
-          <PrimaryButton busy={busy} onClick={() => remove(`/events/${event.id}/occurrences/${day}`)}>
+          <PrimaryButton busy={busy} onClick={onlyThis}>
             {onlyThisDay(day)}
           </PrimaryButton>
         ) : (

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 import { shot, signIn, watchProblems } from './helpers.ts'
 
 const tap = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true }).tap()
@@ -12,12 +12,13 @@ const romeDate = (days: number) => {
 /** Adds an event through the API, for the signed-in member. */
 async function addEvent(page: Page, event: Record<string, unknown>) {
   const { member } = await (await page.request.get('/api/me')).json()
+  const id = crypto.randomUUID()
   const res = await page.request.post('/api/events', {
     headers: { Origin: `http://localhost:${process.env.E2E_PORT || 4173}` },
-    data: { time: null, repeat: null, repeatUntil: null, memberIds: [member.id], ...event },
+    data: { id, time: null, repeat: null, repeatUntil: null, memberIds: [member.id], ...event },
   })
-  expect(res.status()).toBe(201)
-  return ((await res.json()) as { id: string }).id
+  expect(res.status()).toBe(204)
+  return id
 }
 
 test('create, change and delete events, and read them from a calendar app', async ({ page, playwright, baseURL }, testInfo) => {
@@ -142,6 +143,67 @@ test('an event changed on another phone in the meantime is not undone', async ({
   await tap(page, 'Salva evento')
   await expect(page).toHaveURL(`/agenda/${romeDate(1)}`)
   await expect(page.getByRole('link', { name: /Tennis/ })).toBeVisible()
+})
+
+test('an event and a change whose answers were lost are saved once', async ({ page }) => {
+  await signIn(page)
+  const lost = new Set<string>()
+  await page.context().route('**/api/events**', loseFirst)
+  await page.context().route('**/api/events/**', loseFirst)
+  async function loseFirst(route: Route) {
+    const method = route.request().method()
+    if (method === 'GET' || lost.has(method)) return route.continue()
+    lost.add(method)
+    // The server saves it, but the phone does not get to know.
+    await route.fetch()
+    await route.abort('connectionreset')
+  }
+  const saveTwice = async () => {
+    await tap(page, 'Salva evento')
+    await expect(page.getByRole('alert')).toContainText('Sei senza connessione')
+    await tap(page, 'Salva evento')
+  }
+  await page.goto(`/agenda/nuovo/${romeDate(1)}`)
+  await page.getByLabel('Cosa').fill('Nuoto')
+  await page.getByLabel('Tutto il giorno').check()
+  await tap(page, 'Ogni settimana')
+  await saveTwice()
+  await expect(page).toHaveURL(`/agenda/${romeDate(1)}`)
+  // This week or the next: the first time, and maybe the second.
+  await expect(page.getByRole('link', { name: /Nuoto/ }).first()).toBeVisible()
+  const nuoto = async () => {
+    const { occurrences } = await (await page.request.get(`/api/events?from=${romeDate(1)}&to=${romeDate(8)}`)).json()
+    return occurrences.map(({ date, title }: { date: string; title: string }) => `${date} ${title}`)
+  }
+  expect(await nuoto()).toEqual([`${romeDate(1)} Nuoto`, `${romeDate(8)} Nuoto`])
+
+  await page.getByRole('link', { name: /Nuoto/ }).first().tap()
+  await tap(page, 'Modifica')
+  await page.getByRole('button', { name: /^Solo/ }).tap()
+  await page.getByLabel('Cosa').fill('Gara')
+  await saveTwice()
+  await expect(page).toHaveURL(`/agenda/${romeDate(1)}`)
+  expect(await nuoto()).toEqual([`${romeDate(1)} Gara`, `${romeDate(8)} Nuoto`])
+})
+
+test('one time of a series that is not there any more is not said to be deleted', async ({ page, baseURL }, testInfo) => {
+  await signIn(page)
+  const id = await addEvent(page, { title: 'Nuoto', date: romeDate(1), repeat: 'weekly' })
+  await page.goto(`/agenda/evento/${id}/${romeDate(1)}/elimina`)
+  const only = page.getByRole('button', { name: /^Solo/ })
+  await expect(only).toBeVisible()
+  // Somebody else moves the series.
+  const { member } = await (await page.request.get('/api/me')).json()
+  const data = {
+    title: 'Nuoto', date: romeDate(2), time: null, repeat: 'weekly', repeatUntil: null, memberIds: [member.id],
+    version: 1, saveId: crypto.randomUUID(),
+  }
+  expect((await page.request.put(`/api/events/${id}`, { headers: { Origin: baseURL! }, data })).status()).toBe(204)
+  await only.tap()
+  await expect(page.getByRole('alert')).toContainText('Controlla l’agenda')
+  await shot(page, testInfo, 'agenda-elimina-spostato')
+  await tap(page, 'Vai all’agenda')
+  await expect(page.getByRole('link', { name: /Nuoto/ }).first()).toBeVisible()
 })
 
 test('a full agenda', async ({ page, playwright, baseURL }, testInfo) => {

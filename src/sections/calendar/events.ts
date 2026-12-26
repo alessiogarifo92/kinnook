@@ -15,7 +15,7 @@ export type Occurrence = {
   memberIds: string[]
 }
 
-/** What `POST` and, with a version, `PUT` on `/events` take. */
+/** What `POST`, with an id, and `PUT`, with a version, take on `/events`. */
 export type EventInput = {
   title: string
   /** The first day, when the event repeats. */

@@ -127,6 +127,22 @@ test('ingredients whose answer was lost are not added twice', async ({ page }, t
   expect(await items(page)).toHaveLength(4)
 })
 
+test('ingredients whose answer was lost some minutes ago are chosen again', async ({ page }, testInfo) => {
+  await signIn(page)
+  await page.goto(`/ricette/${await addRecipe(page)}/spesa`)
+  await page.context().route('**/to-list', (route) => route.abort('connectionreset'), { times: 1 })
+  await tap(page, 'Aggiungi 4 ingredienti')
+  await expect(page.getByRole('alert')).toContainText('Sei senza connessione')
+  await page.clock.setFixedTime(Date.now() + 5 * 60_000)
+  await tap(page, 'Aggiungi 4 ingredienti')
+  await expect(page.getByText('Guarda nella spesa che cosa c’è già')).toBeVisible()
+  await shot(page, testInfo, 'ricette-si-ricomincia')
+  await page.getByRole('checkbox', { name: /Basilico/ }).uncheck()
+  await tap(page, 'Aggiungi 3 ingredienti')
+  await expect(page.getByRole('status')).toHaveText('3 ingredienti aggiunti alla spesa')
+  expect(await items(page)).toHaveLength(3)
+})
+
 test('a recipe typed for a family this phone has left is not saved in the new one', async ({ page }) => {
   await signIn(page)
   await page.goto('/ricette/nuova')

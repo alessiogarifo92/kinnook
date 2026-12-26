@@ -7,6 +7,7 @@ import {
 import { daysBetween } from '../lib/dates.ts'
 import { apiError } from '../lib/errors.ts'
 import { readBody } from '../lib/input.ts'
+import { isId } from '../lib/money-input.ts'
 import { REPEATS } from '../lib/recurrence.ts'
 import { readBasis } from '../lib/version.ts'
 import { requireSameFamily } from '../session.ts'
@@ -46,9 +47,12 @@ events.get('/', async (c) => {
   return c.json({ occurrences: await loadOccurrences(c.env.DB, c.get('familyId'), from, to) })
 })
 
+// The phone makes the id, so that sending the same event again does not add another one.
 events.post('/', async (c) => {
-  const input = readEvent(await readBody(c))
-  return c.json({ id: await createEvent(c.env.DB, c.get('familyId'), input) }, 201)
+  const body = await readBody(c)
+  if (!isId(body.id)) throw apiError(400, 'invalid_event')
+  await createEvent(c.env.DB, c.get('familyId'), body.id, readEvent(body))
+  return c.body(null, 204)
 })
 
 // The event with all its occurrences.

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, ApiError } from '../lib/api.ts'
+import { api, ApiError, TIMEOUT_MS } from '../lib/api.ts'
 import { errorMessage } from '../lib/messages.ts'
 import { useMe } from './session.tsx'
 
@@ -18,10 +18,11 @@ export function useChange<T extends { version: number }>(opened: T, path: string
   /** `to` is the path that takes the change, when it is not the one it is read from. */
   async function save(input: object, to = path) {
     try {
-      await api(to, { method: 'PUT', body: { ...input, version: current.version, saveId }, family: family.id })
+      const signal = AbortSignal.timeout(TIMEOUT_MS)
+      await api(to, { method: 'PUT', body: { ...input, version: current.version, saveId }, family: family.id, signal })
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.code.endsWith('_changed')) {
-        setCurrent(await api<T>(path, { family: family.id }))
+        setCurrent(await api<T>(path, { family: family.id, signal: AbortSignal.timeout(TIMEOUT_MS) }))
         setWarning(errorMessage(e))
       }
       throw e

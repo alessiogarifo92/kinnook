@@ -1,7 +1,7 @@
 import { useMe } from '../../app/session.tsx'
 import { useApi } from '../../app/useApi.ts'
 import { addDays, fullDate } from '../../lib/dates.ts'
-import type { Me } from '../../lib/me.ts'
+import { UNKNOWN, type Me } from '../../lib/me.ts'
 import type { CategoryId } from './categories.ts'
 import { formatCents, type Share } from './money.ts'
 
@@ -57,7 +57,7 @@ export const transfersOf = (memberId: string, transfers: Transfer[]) =>
   transfers.filter(({ from, to }) => from === memberId || to === memberId)
 
 /** Somebody who has just joined may be in an expense before this phone knows them. */
-export const nameOf = (id: string, { members }: Me) => members.find((member) => member.id === id)?.name ?? 'Qualcuno'
+export const nameOf = (id: string, { members }: Me) => members.find((member) => member.id === id)?.name ?? UNKNOWN.name
 
 /** "a Luca", "ad Anna" */
 const toName = (name: string) => `${/^[aà]/i.test(name) ? 'ad' : 'a'} ${name}`

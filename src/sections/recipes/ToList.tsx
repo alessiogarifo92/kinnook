@@ -4,17 +4,29 @@ import { Frame, PrimaryButton, SecondaryButton } from '../../app/Frame.tsx'
 import { navigate } from '../../app/router.tsx'
 import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
-import { api, ApiError } from '../../lib/api.ts'
-import { TIMEOUT_MS } from '../shopping/store.ts'
+import { api, ApiError, TIMEOUT_MS } from '../../lib/api.ts'
 import { ingredientsText, recipePath, type Recipe } from './recipes.ts'
 
 type Selection = { items: { id: string; name: string; qty: string | null }[]; leftOut: string[] }
 
 /**
- * What was sent and has no answer yet, by family and recipe. It may be in the list already, so the next try must have the
- * same ids: they stay here also when the page is left, until an answer arrives.
+ * What was sent and has no answer yet, by family and recipe, with the time of the first try. It may be in the list already,
+ * so the next try must have the same ids: they stay here also when the page is left, until an answer arrives.
  */
-const unanswered = new Map<string, Selection>()
+const unanswered = new Map<string, Selection & { since: number }>()
+
+/**
+ * After this long from the first try the ingredients may have been in the list and bought: sending the same ids again would
+ * add nothing and say that it did. So the member chooses again, and the ids are new.
+ */
+const RETRY_MS = 2 * 60_000
+
+const isOld = ({ since }: { since: number }) => Date.now() - since > RETRY_MS
+
+const wholeRecipe = ({ ingredients }: Recipe): Selection => ({
+  items: ingredients.map(({ name, qty }) => ({ id: crypto.randomUUID(), name, qty })),
+  leftOut: [],
+})
 
 /** An answer that says no: nothing was added. */
 const isRefusal = (error: unknown) => error instanceof ApiError && error.status >= 400 && error.status < 500
@@ -24,12 +36,11 @@ export function ToList({ recipe }: { recipe: Recipe }) {
   const { family } = useMe()
   const { busy, error, run } = useAction()
   const key = `${family.id} ${recipe.id}`
+  const [before] = useState(() => unanswered.get(key))
   // One id for every try, so that ingredients whose answer was lost are not added twice.
-  const [{ items, leftOut }, setSelection] = useState<Selection>(
-    () => unanswered.get(key) ?? { items: recipe.ingredients.map(({ name, qty }) => ({ id: crypto.randomUUID(), name, qty })), leftOut: [] },
-  )
-  /** Whether they may be in the list already: then the choice cannot change until an answer arrives. */
-  const [uncertain, setUncertain] = useState(() => unanswered.has(key))
+  const [{ items, leftOut }, setSelection] = useState<Selection>(() => (before && !isOld(before) ? before : wholeRecipe(recipe)))
+  /** Whether they may be in the list already. `now`: the choice cannot change until an answer arrives. `before`: it starts over. */
+  const [uncertain, setUncertain] = useState<'now' | 'before' | null>(before ? (isOld(before) ? 'before' : 'now') : null)
   /** How many went to the list, once they did. */
   const [added, setAdded] = useState<number | null>(null)
 
@@ -53,14 +64,20 @@ export function ToList({ recipe }: { recipe: Recipe }) {
   const toggle = (id: string) => leaveOut(leftOut.includes(id) ? leftOut.filter((other) => other !== id) : [...leftOut, id])
   const add = () =>
     void run(async () => {
-      unanswered.set(key, { items, leftOut })
+      const earlier = uncertain === 'now' ? unanswered.get(key) : undefined
+      if (earlier && isOld(earlier)) {
+        setSelection(wholeRecipe(recipe))
+        setUncertain('before')
+        return
+      }
+      unanswered.set(key, { items, leftOut, since: earlier?.since ?? Date.now() })
       try {
         const signal = AbortSignal.timeout(TIMEOUT_MS)
         await api(`/recipes/${recipe.id}/to-list`, { method: 'POST', body: { items: chosen }, family: family.id, signal })
       } catch (e) {
         // A refusal says nothing about the tries before it.
-        if (isRefusal(e) && !uncertain) unanswered.delete(key)
-        else setUncertain(true)
+        if (isRefusal(e) && uncertain !== 'now') unanswered.delete(key)
+        else setUncertain('now')
         throw e
       }
       unanswered.delete(key)
@@ -79,11 +96,15 @@ export function ToList({ recipe }: { recipe: Recipe }) {
       }
     >
       <h2>Che cosa manca?</h2>
-      {uncertain ? (
+      {uncertain === 'now' ? (
         <p>Forse sono già nella spesa: la risposta non è arrivata. Riprova: quello che c’è già non si aggiunge due volte.</p>
       ) : (
         <>
-          <p>Togli la spunta a quello che hai già in casa.</p>
+          <p>
+            {uncertain === 'before'
+              ? 'L’ultima volta la risposta non è arrivata. Guarda nella spesa che cosa c’è già, poi togli qui la spunta a quello che non serve.'
+              : 'Togli la spunta a quello che hai già in casa.'}
+          </p>
           <Choices label="Ingredienti">
             <Choice selected={chosen.length === items.length} onSelect={() => leaveOut([])}>
               Tutti
@@ -98,7 +119,7 @@ export function ToList({ recipe }: { recipe: Recipe }) {
         {items.map(({ id, name, qty }) => (
           <li key={id}>
             <label className="check">
-              <input type="checkbox" checked={!leftOut.includes(id)} disabled={busy || uncertain} onChange={() => toggle(id)} />
+              <input type="checkbox" checked={!leftOut.includes(id)} disabled={busy || uncertain === 'now'} onChange={() => toggle(id)} />
               <span className="row-label">{name}</span>
               {qty && <small>{qty}</small>}
             </label>
