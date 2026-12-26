@@ -19,6 +19,9 @@ Production is the Worker `kinnook`, the preview is `kinnook-preview`: two Worker
    `Strict-Transport-Security` protects only from the second visit, and a service worker needs HTTPS. Browsers open
    `workers.dev` addresses only with HTTPS already.
 
+5. **Backups.** Create the KV namespace of each environment and put its id in `wrangler.jsonc`, as written in
+   [backup.md](backup.md), "Once, before the first deploy".
+
 ## Deploy
 Check first:
 ```sh
