@@ -3,12 +3,16 @@ import type { SessionEnv } from '../env.ts'
 import { addItems, checkItem, deleteItem, listItems, readItem, readTime } from '../items.ts'
 import { apiError } from '../lib/errors.ts'
 import { readBody } from '../lib/input.ts'
+import { requireSameFamily } from '../session.ts'
 
 /**
  * The shopping list. Phones queue changes while offline and send them again when an answer is lost, so every change says
  * when it was made (`at`), can be repeated, and answers 204 also when there is nothing left to change.
  */
 export const items = new Hono<SessionEnv>()
+
+// A waiting change must not end up in the list of a family joined later.
+items.use(requireSameFamily)
 
 items.get('/', async (c) => c.json(await listItems(c.env.DB, c.get('familyId'))))
 

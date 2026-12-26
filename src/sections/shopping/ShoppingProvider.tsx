@@ -12,19 +12,32 @@ export function ShoppingProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => store?.start(), [store])
 
-  // Like the saved `GET /me`, the list does not stay on a device that is not in the family any more.
+  // Like the saved `GET /me`, a list does not stay on a device that is not in its family any more.
   const signedOut = session.status === 'out'
   useEffect(() => {
-    if (signedOut) forgetLists()
-  }, [signedOut])
+    if (familyId !== null) forgetLists(familyId)
+    else if (signedOut) forgetLists()
+  }, [familyId, signedOut])
 
   return <Context value={store}>{children}</Context>
 }
 
+function useStore() {
+  const store = useContext(Context)
+  if (!store) throw new Error('The shopping list needs a signed-in member')
+  return store
+}
+
+/** Whether changes are still to send, and `flush` to try now, for who is about to delete them from the phone. */
+export function useUnsentChanges() {
+  const store = useStore()
+  const { unsent } = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  return { unsent, flush: store.flush }
+}
+
 /** The list, kept up to date while the calling screen is shown, and its actions. */
 export function useShoppingList() {
-  const store = useContext(Context)
-  if (!store) throw new Error('useShoppingList needs a signed-in member')
+  const store = useStore()
   useEffect(() => store.watch(), [store])
   return { ...useSyncExternalStore(store.subscribe, store.getSnapshot), store }
 }

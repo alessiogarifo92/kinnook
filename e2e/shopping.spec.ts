@@ -119,6 +119,38 @@ test('nothing is asked while the app is hidden', async ({ page }) => {
   expect(calls).toBe(0)
 })
 
+test('a window left open follows the phone to another family and forgets the old list', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/spesa/nuovo')
+  await add(page, 'Latte')
+  await page.getByRole('link', { name: 'Indietro' }).tap()
+  await expect(page.getByRole('listitem')).toHaveCount(1)
+  const lists = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('kinnook.items.')))
+  const before = await lists()
+  expect(before).toHaveLength(1)
+
+  // As if another window had joined it: only the cookie changes here.
+  await signIn(page, { family: 'Bianchi', member: 'Paolo' })
+  await expect(page.getByRole('heading', { name: 'La lista è vuota' })).toBeVisible({ timeout: 8000 })
+  await expect.poll(lists).toHaveLength(1)
+  expect(await lists()).not.toEqual(before)
+})
+
+test('logging out warns about changes that cannot be sent', async ({ page }, testInfo) => {
+  await signIn(page)
+  await page.goto('/spesa/nuovo')
+  const refuse = { status: 500, json: { error: 'internal_error' } }
+  await page.route('**/api/items', (route) => (route.request().method() === 'POST' ? route.fulfill(refuse) : route.continue()))
+  await add(page, 'Latte')
+  await expect(page.getByRole('alert')).toContainText('non sono ancora partite')
+  await page.goto('/famiglia')
+  await page.getByRole('button', { name: 'Esci da questo telefono' }).tap()
+  await expect(page.getByText('modifiche alla lista della spesa')).toBeVisible()
+  await shot(page, testInfo, 'esci-modifiche')
+  await page.getByRole('button', { name: 'Sì, esci' }).tap()
+  await expect(page.getByRole('button', { name: 'Ho un invito' })).toBeVisible()
+})
+
 test('states and long texts on a 320px phone', async ({ page }, testInfo) => {
   await signIn(page)
   await page.setViewportSize({ width: 320, height: 568 })

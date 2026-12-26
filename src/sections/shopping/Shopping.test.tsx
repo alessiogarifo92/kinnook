@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../app/App.tsx'
+import { navigate } from '../../app/router.tsx'
 import { failure, me, noContent, offline, signedOut, stubApi } from '../../test/api.ts'
 import type { Item } from './list.ts'
 
@@ -81,6 +82,24 @@ describe('states', () => {
     expect(headings()).toEqual(['La lista non è ancora arrivata'])
     expect(screen.queryByText('La lista è vuota')).toBeNull()
     expect(screen.getByRole('alert').textContent).toMatch(/senza connessione/)
+  })
+
+  it('an item added before the list arrived: no count of a list that is not known', async () => {
+    await open({ 'GET /items': failure(500, 'internal_error') }, '/spesa/nuovo')
+    type('Prodotto', 'Pane')
+    await tap('Aggiungi alla lista')
+    await act(async () => void fireEvent.click(screen.getByRole('link', { name: 'Indietro' })))
+    expect(headings()).toEqual(['La lista non è ancora arrivata'])
+    expect(rows()).toEqual(['Pane'])
+    await tap('Togli Pane')
+    expect(headings()).toEqual(['La lista non è ancora arrivata'])
+    expect(rows()).toEqual([])
+  })
+
+  it('changes that do not leave, while the list is read', async () => {
+    await open({ 'GET /items': [bread], 'PATCH /items/i3': failure(500, 'internal_error') })
+    await act(async () => void fireEvent.click(box(/Pane/)))
+    expect(screen.getByRole('alert').textContent).toMatch(/modifiche.*non sono ancora partite/)
   })
 
   it('a server error, until it is over', async () => {
@@ -214,7 +233,47 @@ it('deletes the list from the phone when the session ends', async () => {
   const { routes } = await open({ 'GET /items': [bread] })
   expect(localStorage.getItem('kinnook.items.f1')).toContain('Pane')
   routes['GET /items'] = signedOut
+  routes['GET /me'] = signedOut
   await act(async () => void fireEvent(window, new Event('online')))
   expect(await screen.findByRole('button', { name: 'Ho un invito' })).toBeTruthy()
   expect(localStorage.getItem('kinnook.items.f1')).toBeNull()
+})
+
+describe('a phone that changes family', () => {
+  const others = { ...me, family: { ...me.family, id: 'f2', name: 'Bianchi' } }
+  const lists = () => Object.keys(localStorage).filter((key) => key.startsWith('kinnook.items.'))
+
+  it('forgets the list and the waiting changes of the family it left', async () => {
+    const { calls } = await open({
+      'GET /items': [bread],
+      'PATCH /items/i3': offline,
+      'POST /join/preview': { family: 'Bianchi', member: null },
+      'POST /join': others,
+    })
+    await act(async () => void fireEvent.click(box(/Pane/)))
+    expect(lists()).toEqual(['kinnook.items.f1'])
+    calls.length = 0
+    act(() => navigate(`/entra#${'a'.repeat(43)}`))
+    fireEvent.change(await screen.findByLabelText('Il tuo nome'), { target: { value: 'Marta' } })
+    await screen.findByRole('button', { name: 'Entra in famiglia' })
+    await tap('Entra in famiglia')
+    act(() => navigate('/spesa'))
+    expect(lists().filter((key) => key !== 'kinnook.items.f2')).toEqual([])
+    expect(calls.map(({ route }) => route)).not.toContain('PATCH /items/i3')
+  })
+
+  it('in another window follows it here', async () => {
+    const { routes } = await open({ 'GET /items': [bread] })
+    routes['GET /me'] = others
+    let refused = 0
+    routes['GET /items'] = () => (refused++ === 0 ? failure(409, 'other_family')() : Response.json([milk]))
+    // The next read, without the refresh of the session that comes with it.
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await act(async () => void fireEvent.click(box(/Pane/)))
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3000)))
+    expect(rows()).toEqual(['Latte2 litri'])
+    expect(lists()).toEqual(['kinnook.items.f2'])
+    vi.restoreAllMocks()
+  })
 })

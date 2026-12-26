@@ -73,6 +73,21 @@ it('goes back to the welcome screen when any call finds the session ended', asyn
   expect(title()).toBe('Kinnook')
 })
 
+it.each([
+  ['a call of the session before this one', signedOut],
+  ['a call for another family', failure(409, 'other_family')],
+])('asks again who is signed in after %s, and stays if it is still so', async (_, answer) => {
+  const routes: Parameters<typeof stubApi>[0] = { 'GET /me': me, 'GET /items': answer }
+  const calls = stubApi(routes)
+  render(<App />)
+  await screen.findByText('Sezione in arrivo')
+  calls.length = 0
+  await act(async () => void (await api('/items').catch(() => {})))
+  expect(calls.map(({ route }) => route)).toEqual(['GET /items', 'GET /me'])
+  expect(screen.getByText('Sezione in arrivo')).toBeTruthy()
+  expect(localStorage.getItem('kinnook.me')).not.toBeNull()
+})
+
 const resume = () => act(async () => void fireEvent(document, new Event('visibilitychange')))
 
 it('keeps a form that is being filled in when a refresh fails', async () => {

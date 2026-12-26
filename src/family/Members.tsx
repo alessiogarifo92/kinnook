@@ -6,15 +6,24 @@ import { Link, navigate } from '../app/router.tsx'
 import { useMe, useSession } from '../app/session.tsx'
 import { useAction } from '../app/useAction.ts'
 import { api } from '../lib/api.ts'
+import { useUnsentChanges } from '../sections/shopping/ShoppingProvider.tsx'
 
 export function Members() {
   const { family, member: self, members } = useMe()
   const { refresh, logOut } = useSession()
   const { busy, error, run } = useAction()
   const [leaving, setLeaving] = useState(false)
+  const { unsent, flush } = useUnsentChanges()
+  /** Sending the waiting changes was tried, and some are left. */
+  const [stuck, setStuck] = useState(false)
 
   // Someone may have joined since the app was opened.
   useEffect(() => void refresh(), [refresh])
+
+  function leave() {
+    setLeaving(true)
+    void flush().then((sent) => setStuck(!sent))
+  }
 
   if (leaving) {
     return (
@@ -26,6 +35,11 @@ export function Members() {
             busy={busy}
             onClick={() =>
               void run(async () => {
+                // Logging out deletes them: only after the warning was on screen.
+                if (!(await flush()) && !stuck) {
+                  setStuck(true)
+                  return
+                }
                 await logOut()
                 navigate('/', { replace: true })
               })
@@ -35,6 +49,13 @@ export function Members() {
           </PrimaryButton>
         }
       >
+        {stuck && unsent && (
+          <div className="notice">
+            <p role="status">
+              Alcune modifiche alla lista della spesa non sono ancora partite da questo telefono: se esci ora si perdono.
+            </p>
+          </div>
+        )}
         <h2>Uscire da questo telefono?</h2>
         <p>Per rientrare ti servirà un nuovo link da chi è in famiglia. Le cose della famiglia restano al loro posto.</p>
         <div className="actions">
@@ -79,7 +100,7 @@ export function Members() {
           ))}
       </ul>
       <div className="actions">
-        <SecondaryButton onClick={() => setLeaving(true)}>Esci da questo telefono</SecondaryButton>
+        <SecondaryButton onClick={leave}>Esci da questo telefono</SecondaryButton>
       </div>
     </Frame>
   )

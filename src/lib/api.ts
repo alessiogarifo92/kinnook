@@ -11,34 +11,65 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal }
+type Options = {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  body?: unknown
+  signal?: AbortSignal
+  /** Id of the family the call is about. Only a guard: routes that check it answer 409 if the session has another one. */
+  family?: string
+}
 
-/** Fired on `window` when a call finds that the session has ended. `/me` answers for itself (src/app/session.tsx). */
-export const SIGNED_OUT = 'kinnook:signed-out'
+/**
+ * Fired on `window` when a call finds that the session has ended or has another family. It may be the late answer to an
+ * older session, so src/app/session.tsx asks `/me`, which answers for itself.
+ */
+export const SESSION_CHANGED = 'kinnook:session-changed'
+
+let clockOffset = 0
+
+/** The time by the clock of the server, as far as its answers told. At most a moment late when this phone's is wrong. */
+export const serverNow = () => Date.now() + clockOffset
+
+/**
+ * `Date` has whole seconds and was written at some point between `sentAt` and now. While that can be true the clock of
+ * the phone is right; otherwise it is corrected, rather too early than into the future of the server.
+ */
+function compareClocks(res: Response, sentAt: number) {
+  const server = Date.parse(res.headers.get('Date') ?? '')
+  if (Number.isNaN(server)) return
+  const now = Date.now()
+  clockOffset = server + 1000 < sentAt || server > now ? server - now : 0
+}
 
 /** Calls `/api{path}` and returns the JSON answer; anything else is thrown as an ApiError. */
-export async function api<T>(path: string, { method = 'GET', body, signal }: Options = {}): Promise<T> {
+export async function api<T>(path: string, { method = 'GET', body, signal, family }: Options = {}): Promise<T> {
+  const headers = {
+    ...(body !== undefined && { 'Content-Type': 'application/json' }),
+    ...(family !== undefined && { 'X-Family-Id': family }),
+  }
+  const sentAt = Date.now()
   let res: Response
   try {
     res = await fetch(`/api${path}`, {
       method,
       ...(signal && { signal }),
-      ...(body !== undefined && {
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
+      ...(Object.keys(headers).length > 0 && { headers }),
+      ...(body !== undefined && { body: JSON.stringify(body) }),
     })
   } catch {
     throw new ApiError(0, 'offline')
   }
-  if (res.status === 204) return undefined as T
-
-  const data: unknown = await res.json().catch(() => {
-    throw new ApiError(res.status, 'invalid_response')
-  })
+  const data: unknown =
+    res.status === 204
+      ? undefined
+      : await res.json().catch(() => {
+          throw new ApiError(res.status, 'invalid_response')
+        })
+  compareClocks(res, sentAt)
   if (!res.ok) {
-    if (res.status === 401 && path !== '/me') window.dispatchEvent(new Event(SIGNED_OUT))
     const code = (data as { error?: unknown } | null)?.error
+    const isOtherSession = res.status === 401 || code === 'other_family'
+    if (isOtherSession && path !== '/me') window.dispatchEvent(new Event(SESSION_CHANGED))
     throw new ApiError(res.status, typeof code === 'string' ? code : 'invalid_response')
   }
   return data as T

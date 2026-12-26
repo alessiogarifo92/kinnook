@@ -43,7 +43,8 @@ export function timeOf(item: Item | undefined, now = Date.now()) {
 
 /** Items by aisle, in the order of AISLES. `label` is null when no item has an aisle: then there is nothing to title. */
 export function groupByAisle(items: Item[]): { label: string | null; items: Item[] }[] {
-  const others = items.filter(({ aisle }) => aisle === null)
+  // An aisle that only a newer version of the app knows counts as none.
+  const others = items.filter(({ aisle }) => !AISLES.some(({ id }) => id === aisle))
   const groups = AISLES.map(({ id, label }) => ({ label, items: items.filter(({ aisle }) => aisle === id) }))
   return [...groups, { label: others.length === items.length ? null : 'Altro', items: others }].filter(
     (group) => group.items.length > 0,

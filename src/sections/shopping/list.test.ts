@@ -51,6 +51,14 @@ describe('groupByAisle', () => {
     ])
   })
 
+  it('puts an aisle that this version does not know with the others', () => {
+    const groups = groupByAisle([inAisle('a', 'garden' as Item['aisle']), inAisle('b', 'frozen'), inAisle('c', null)])
+    expect(groups.map(({ label, items }) => [label, items.map(({ id }) => id).join()])).toEqual([
+      ['Surgelati', 'b'],
+      ['Altro', 'a,c'],
+    ])
+  })
+
   it('has no title when no item has an aisle', () => {
     expect(groupByAisle([bread])).toEqual([{ label: null, items: [bread] }])
     expect(groupByAisle([])).toEqual([])

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SESSION_CHANGED } from '../../lib/api.ts'
 import { failure, noContent, offline, signedOut, stubApi } from '../../test/api.ts'
 import type { Item } from './list.ts'
 import { createListStore, forgetLists, POLL_MS } from './store.ts'
@@ -15,7 +16,7 @@ function open(routes: Routes, { watch = true, familyId = 'f1' } = {}) {
   const store = createListStore(familyId)
   stops.push(store.start())
   if (watch) stops.push(store.watch())
-  const shown = () => store.getSnapshot().items?.map(({ name, done }) => (done ? `${name} ✓` : name))
+  const shown = () => store.getSnapshot().items.map(({ name, done }) => (done ? `${name} ✓` : name))
   const sent = () => calls.map(({ route }) => route).filter((route) => route !== 'GET /items')
   return { store, calls, shown, sent }
 }
@@ -37,9 +38,10 @@ describe('polling', () => {
   it('shows the changes of others within 5 seconds', async () => {
     expect(POLL_MS).toBeLessThan(5000)
     const routes: Routes = { 'GET /items': [milk] }
-    const { shown } = open(routes)
-    expect(shown()).toBeUndefined()
+    const { store, shown } = open(routes)
+    expect(store.getSnapshot()).toMatchObject({ items: [], loaded: false })
     await settle()
+    expect(store.getSnapshot().loaded).toBe(true)
     expect(shown()).toEqual(['Latte'])
     routes['GET /items'] = [milk, bread]
     await poll()
@@ -177,9 +179,61 @@ describe('without a connection', () => {
   it('lets a phone that never saw the list add to it', async () => {
     const { store, shown } = open({ ...down })
     await settle()
-    expect(store.getSnapshot()).toMatchObject({ items: null, problem: 'offline' })
+    expect(store.getSnapshot()).toMatchObject({ items: [], loaded: false, problem: 'offline' })
     store.add({ name: 'Uova', qty: null, aisle: null })
     expect(shown()).toEqual(['Uova'])
+  })
+
+  it('gives up on a call that hangs, and tries again', async () => {
+    const hanging = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(hanging.signal)
+    const { store, shown } = open({ 'GET /items': [] })
+    await settle()
+    stubHanging()
+    await poll()
+    expect(store.getSnapshot().problem).toBeNull()
+    expect(timeout).toHaveBeenLastCalledWith(10_000)
+    hanging.abort()
+    await settle()
+    expect(store.getSnapshot().problem).toBe('offline')
+    timeout.mockRestore()
+    stubApi({ 'GET /items': [milk] })
+    await poll()
+    expect(shown()).toEqual(['Latte'])
+    expect(store.getSnapshot().problem).toBeNull()
+  })
+})
+
+/** A network where nothing answers: a call ends only when its signal says so. */
+function stubHanging() {
+  vi.stubGlobal('fetch', (_: string, { signal }: RequestInit) =>
+    new Promise((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason))),
+  )
+}
+
+describe('before the first answer of the server', () => {
+  const eggs = { name: 'Uova', qty: null, aisle: null }
+
+  it('keeps showing an item that was sent while the list still cannot be read', async () => {
+    const routes: Routes = { 'GET /items': failure(500, 'internal_error'), 'POST /items': noContent }
+    const { store, shown, sent } = open(routes)
+    await settle()
+    store.add(eggs)
+    await settle()
+    expect(sent()).toEqual(['POST /items'])
+    expect(shown()).toEqual(['Uova'])
+    expect(store.getSnapshot()).toMatchObject({ loaded: false, unsent: false })
+    routes['GET /items'] = [milk]
+    await poll()
+    expect(shown()).toEqual(['Latte'])
+    expect(store.getSnapshot().loaded).toBe(true)
+  })
+
+  it('does not take adding and deleting for a list that is known to be empty', async () => {
+    const { store, shown } = open({ 'GET /items': offline, 'POST /items': offline })
+    store.remove(store.add(eggs))
+    expect(shown()).toEqual([])
+    expect(store.getSnapshot().loaded).toBe(false)
   })
 })
 
@@ -216,11 +270,127 @@ describe('answers that are not the expected ones', () => {
     expect(store.getSnapshot().refused).toBeNull()
   })
 
-  it('a session that ended stops everything', async () => {
-    const { calls } = open({ 'GET /items': signedOut })
+  it.each([
+    ['an answer of something that is not the Worker', () => new Response('<h1>Bad request</h1>', { status: 400 })],
+    ['a 400 without a code', () => Response.json({}, { status: 400 })],
+    ['a 403', failure(403, 'wrong_origin')],
+    ['a 404', failure(404, 'not_found')],
+    ['a 429', failure(429, 'too_many_attempts')],
+    ['a server error', failure(500, 'internal_error')],
+  ])('%s does not drop a change, and does not stop the reads', async (_, answer) => {
+    const routes: Routes = { 'GET /items': [milk], 'POST /items': answer }
+    const { store, shown, sent } = open(routes)
     await settle()
-    await vi.advanceTimersByTimeAsync(5 * POLL_MS)
-    expect(calls).toHaveLength(1)
+    store.add({ name: 'Uova', qty: null, aisle: null })
+    store.check('i1', true)
+    routes['GET /items'] = [milk, bread]
+    await settle()
+    expect(shown()).toEqual(['Latte ✓', 'Pane', 'Uova'])
+    expect(store.getSnapshot()).toMatchObject({ refused: null, problem: 'unsent', unsent: true })
+    // In order: what comes after waits too.
+    expect(sent()).toEqual(['POST /items'])
+    Object.assign(routes, { 'POST /items': noContent, 'PATCH /items/i1': noContent })
+    await poll()
+    expect(sent()).toEqual(['POST /items', 'POST /items', 'PATCH /items/i1'])
+    expect(store.getSnapshot()).toMatchObject({ problem: null, unsent: false })
+  })
+
+  it.each([
+    ['ended', signedOut],
+    ['belongs to another family', failure(409, 'other_family')],
+  ])('a session that %s is reported, and the changes wait', async (_, answer) => {
+    const changed = vi.fn()
+    window.addEventListener(SESSION_CHANGED, changed)
+    const routes: Routes = { 'GET /items': [milk], 'PATCH /items/i1': answer }
+    const { store, calls, shown } = open(routes)
+    await settle()
+    calls.length = 0
+    store.check('i1', true)
+    await settle()
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(calls.map(({ route }) => route)).toEqual(['PATCH /items/i1'])
+    // It may have been the late answer of an older session: the store goes on until it is stopped.
+    routes['PATCH /items/i1'] = noContent
+    routes['GET /items'] = [{ ...milk, done: true }]
+    await poll()
+    expect(store.getSnapshot()).toMatchObject({ problem: null, unsent: false })
+    expect(shown()).toEqual(['Latte ✓'])
+    window.removeEventListener(SESSION_CHANGED, changed)
+  })
+})
+
+it('says in every call which family it is for', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async (_, init) => (init!.method === 'GET' ? Response.json([milk]) : noContent()))
+  const { store } = open({})
+  vi.stubGlobal('fetch', fetch)
+  store.check('i1', true)
+  store.add({ name: 'Uova', qty: null, aisle: null })
+  store.remove('i1')
+  await poll()
+  expect(new Set(fetch.mock.calls.map(([, init]) => init!.method))).toEqual(new Set(['GET', 'POST', 'PATCH', 'DELETE']))
+  for (const [, init] of fetch.mock.calls) expect(new Headers(init!.headers).get('X-Family-Id')).toBe('f1')
+})
+
+it('dates a change by the clock of the server when the one of the phone is ahead', async () => {
+  const SERVER_TIME = 'Fri, 02 Jan 2026 09:00:00 GMT'
+  const routes: Routes = {
+    'GET /items': () => Response.json([milk], { headers: { Date: SERVER_TIME } }),
+    'PATCH /items/i1': failure(500, 'internal_error'),
+  }
+  const { store, calls } = open(routes)
+  await settle()
+  store.check('i1', true)
+  await settle()
+  await poll()
+  const sent = calls.filter(({ route }) => route === 'PATCH /items/i1')
+  expect(sent.length).toBeGreaterThan(1)
+  // The phone says 10:00. Sending it again does not change its time.
+  for (const { body } of sent) expect(body).toEqual({ done: true, at: '2026-01-02T09:00:00.000Z' })
+  // Leaves the clock as the other tests expect it.
+  routes['GET /items'] = () => Response.json([milk], { headers: { Date: new Date().toUTCString() } })
+  await poll()
+})
+
+describe('flush', () => {
+  const eggs = { name: 'Uova', qty: null, aisle: null }
+
+  it('sends what is waiting and tells that nothing is left', async () => {
+    const routes: Routes = { 'POST /items': offline }
+    const { store, sent } = open(routes, { watch: false })
+    store.add(eggs)
+    store.add(eggs)
+    await settle()
+    routes['POST /items'] = noContent
+    expect(await store.flush()).toBe(true)
+    expect(sent()).toHaveLength(3)
+    expect(await store.flush()).toBe(true)
+    expect(sent()).toHaveLength(3)
+  })
+
+  it('waits for the exchange that is going on', async () => {
+    let answer: (response: Response) => void = () => {}
+    const { store, sent } = open({ 'POST /items': () => new Promise<Response>((resolve) => (answer = resolve)) }, { watch: false })
+    store.add(eggs)
+    const flushed = store.flush()
+    answer(noContent())
+    expect(await flushed).toBe(true)
+    expect(sent()).toHaveLength(1)
+  })
+
+  it.each([['offline', offline], ['a server error', failure(500, 'internal_error')]])('tells that something is left: %s', async (_, answer) => {
+    const { store } = open({ 'POST /items': answer }, { watch: false })
+    store.add(eggs)
+    await settle()
+    expect(await store.flush()).toBe(false)
+  })
+
+  it('counts the changes of another window of the same phone', async () => {
+    const routes: Routes = { 'POST /items': offline }
+    const one = open(routes, { watch: false })
+    const two = open(routes, { watch: false })
+    one.store.add(eggs)
+    await settle()
+    expect(await two.store.flush()).toBe(false)
   })
 })
 
@@ -228,7 +398,7 @@ describe('the copy on the device', () => {
   it('belongs to one family', async () => {
     open({ 'GET /items': [milk] })
     await settle()
-    expect(open({ 'GET /items': offline }, { familyId: 'f2' }).shown()).toBeUndefined()
+    expect(open({ 'GET /items': offline }, { familyId: 'f2' }).store.getSnapshot()).toMatchObject({ items: [], loaded: false })
     expect(open({ 'GET /items': offline }).shown()).toEqual(['Latte'])
   })
 
@@ -243,10 +413,16 @@ describe('the copy on the device', () => {
     expect(Object.keys(localStorage)).toEqual(['other'])
   })
 
-  it.each(['{', 'null', '{"items":3}', '{"items":[],"queue":{}}'])('is ignored when damaged: %s', async (saved) => {
+  it('can be forgotten for every family but one', () => {
+    for (const key of ['kinnook.items.f1', 'kinnook.items.f2', 'kinnook.items.f10', 'other']) localStorage.setItem(key, 'x')
+    forgetLists('f1')
+    expect(Object.keys(localStorage).sort()).toEqual(['kinnook.items.f1', 'other'])
+  })
+
+  it.each(['{', 'null', '{"items":3}', '{"items":[],"loaded":true,"queue":{}}', '{"items":[],"queue":[]}'])('is ignored when damaged: %s', async (saved) => {
     localStorage.setItem('kinnook.items.f1', saved)
-    const { shown } = open({ 'GET /items': [milk] })
-    expect(shown()).toBeUndefined()
+    const { store, shown } = open({ 'GET /items': [milk] })
+    expect(store.getSnapshot()).toMatchObject({ items: [], loaded: false })
     await settle()
     expect(shown()).toEqual(['Latte'])
   })

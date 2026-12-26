@@ -43,10 +43,16 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   `PATCH /items/:id` `{done, at}`, `DELETE /items/:id`. `at` is when the user did it. Changes answer 204 also when they
   change nothing, so a queue can be replayed.
 - The phone keeps the last answer and the unsent changes in localStorage, by family; both are deleted when the session
-  ends. Changes are sent in order from any screen; the list is read every 3 seconds, only while it is on screen.
+  ends or changes family. Logging out tries to send the changes first, and warns if some are left. Changes are sent in order from any screen; the list is read every 3 seconds, only while it is on screen.
 - Conflicts: for check-offs the last write wins by `at`, not by arrival, so a phone that was offline does not undo what
   was done after. The phone dates a change later than the version it saw; the server counts a future `at` as now.
+  A phone whose clock is wrong corrects it with the `Date` of the answers. Limits: a change made before the first answer
+  since the app was opened has the time of the phone, and a clock less than about a second ahead is not noticed. Then a
+  change sent again after a lost answer counts as made at that later moment, and can win over one made in between.
   Deleting always wins, and a deleted id is never used again: undoing a deletion adds a new item.
+- Calls carry the family on screen in `X-Family-Id`, only as a guard: 409 `other_family` if the session has another one,
+  as when another window joined it. The app then reads `GET /me` again. The data always comes from the family of the session.
+- Only a 400 with a code of the Worker drops a change. After any other refusal the changes wait, and the list is still read.
 - Rows checked off or deleted more than 30 days ago are purged when something is added. A phone that repeats an addition
   later than that would bring the item back.
 - Other modules add items with `addItems` in `worker/items.ts`: two queries for any number of items.
@@ -65,7 +71,8 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
 - Session inviters: the session of a new person records who invited them and that member's own inviters, apart from the
   lineage, so removing an inviter does not log out who they invited. When that person creates a re-join link for another
   member, the inviters join the lineage of the session it opens: a guest cannot hide the member who brought them in.
-- The device keeps the last `GET /me` in localStorage to open offline; a 401 or a logout deletes it.
+- The device keeps the last `GET /me` in localStorage to open offline; a 401 of `GET /me` or a logout deletes it. A 401 of any other call only
+  asks `GET /me` again, because it may be the late answer to the session before.
 - ICS URL is a secret; it can be regenerated. The token is part of the address, so `wrangler.jsonc` turns off invocation logs,
   which record the address of every request.
 

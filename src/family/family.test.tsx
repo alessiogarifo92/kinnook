@@ -126,6 +126,48 @@ describe('family page', () => {
     expect(await screen.findByRole('button', { name: 'Ho un invito' })).toBeTruthy()
     expect(window.location.pathname).toBe('/')
   })
+
+  describe('with changes to the shopping list that have not left yet', () => {
+    const check = { type: 'check', id: 'i1', done: true, at: '2026-01-01T10:00:00.000Z' }
+    const warning = () => screen.queryByText(/modifiche alla lista della spesa.*si perdono/)
+    async function openWithChange(answer: Routes[string]) {
+      localStorage.setItem('kinnook.items.f1', JSON.stringify({ items: [], loaded: true, queue: [check] }))
+      const routes: Routes = { 'GET /me': me, 'PATCH /items/i1': answer, 'POST /logout': noContent }
+      const calls = await open('/famiglia', routes)
+      return { routes, sent: () => calls.map(({ route }) => route) }
+    }
+
+    it('sends them before it logs out', async () => {
+      const { routes, sent } = await openWithChange(offline)
+      routes['PATCH /items/i1'] = noContent
+      tap('Esci da questo telefono')
+      tap('Sì, esci')
+      expect(await screen.findByRole('button', { name: 'Ho un invito' })).toBeTruthy()
+      expect(sent().filter((route) => route !== 'GET /me')).toEqual(['PATCH /items/i1', 'PATCH /items/i1', 'POST /logout'])
+    })
+
+    it('warns that they will be lost before it logs out without them', async () => {
+      const { sent } = await openWithChange(failure(500, 'internal_error'))
+      tap('Esci da questo telefono')
+      // Faster than the answer: the warning must be seen first.
+      tap('Sì, esci')
+      await vi.waitFor(() => expect(warning()).toBeTruthy())
+      await vi.waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Sì, esci' }).disabled).toBe(false))
+      expect(sent()).not.toContain('POST /logout')
+      tap('Sì, esci')
+      expect(await screen.findByRole('button', { name: 'Ho un invito' })).toBeTruthy()
+      expect(localStorage.getItem('kinnook.items.f1')).toBeNull()
+    })
+
+    it('says nothing any more once they have left', async () => {
+      const { routes } = await openWithChange(failure(500, 'internal_error'))
+      tap('Esci da questo telefono')
+      await vi.waitFor(() => expect(warning()).toBeTruthy())
+      routes['PATCH /items/i1'] = noContent
+      fireEvent(window, new Event('online'))
+      await vi.waitFor(() => expect(warning()).toBeNull())
+    })
+  })
 })
 
 describe('member page', () => {

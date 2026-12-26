@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, ApiError, SIGNED_OUT } from '../lib/api.ts'
+import { api, ApiError, SESSION_CHANGED } from '../lib/api.ts'
 import { forgetMe, savedMe, saveMe, type Me } from '../lib/me.ts'
 
 type Session =
@@ -69,11 +69,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSession(next)
   }, [])
 
-  const end = useCallback(() => {
-    const next = whenSignedOut(latest.current)
-    if (next) change(next)
-  }, [change])
-
   const refresh = useCallback(async () => {
     const started = ++version.current
     let next: Session | null
@@ -97,16 +92,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh()
     const onVisible = () => document.visibilityState === 'visible' && void refresh()
-    const onOnline = () => void refresh()
+    const again = () => void refresh()
     document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('online', onOnline)
-    window.addEventListener(SIGNED_OUT, end)
+    window.addEventListener('online', again)
+    window.addEventListener(SESSION_CHANGED, again)
     return () => {
       document.removeEventListener('visibilitychange', onVisible)
-      window.removeEventListener('online', onOnline)
-      window.removeEventListener(SIGNED_OUT, end)
+      window.removeEventListener('online', again)
+      window.removeEventListener(SESSION_CHANGED, again)
     }
-  }, [refresh, end])
+  }, [refresh])
 
   return <Context value={{ session, refresh, signIn, logOut }}>{children}</Context>
 }

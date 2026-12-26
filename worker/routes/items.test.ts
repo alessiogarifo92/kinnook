@@ -171,6 +171,29 @@ it('cannot read or change the list of another family', async () => {
   expect(await names(theirs)).toEqual(['Vino'])
 })
 
+it('refuses a phone that still shows another family, and otherwise goes by the session alone', async () => {
+  const { ours, theirs } = await createTwoFamilies()
+  await add(ours, { id: 'i1', name: 'Latte' })
+  const as = (familyId: string, path: string, init: { method?: string; body?: unknown } = {}) =>
+    ours.call(path, { ...init, headers: { 'X-Family-Id': familyId } })
+  const change = { method: 'PATCH', body: { done: true, at: ago(0) } }
+
+  for (const res of [
+    await as(theirs.familyId, '/items'),
+    await as(theirs.familyId, '/items', { method: 'POST', body: { id: 'i2', name: 'Pane', at: ago(0) } }),
+    await as(theirs.familyId, '/items/i1', change),
+    await as(theirs.familyId, '/items/i1', { method: 'DELETE' }),
+  ]) {
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'other_family' })
+  }
+  expect(await list(ours)).toMatchObject([{ id: 'i1', done: false }])
+  expect(await list(theirs)).toEqual([])
+
+  expect((await as(ours.familyId, '/items/i1', change)).status).toBe(204)
+  expect(await list(ours)).toMatchObject([{ id: 'i1', done: true }])
+})
+
 describe('old items', () => {
   const insert = (by: TestMember, id: string, doneAt: string | null, deletedAt: string | null = null) =>
     env.DB.prepare(

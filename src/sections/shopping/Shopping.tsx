@@ -19,7 +19,7 @@ export function Shopping({ segments }: { segments: string[] }) {
 }
 
 function List() {
-  const { items, problem, refused, store } = useShoppingList()
+  const { items, loaded, problem, refused, store } = useShoppingList()
   const { justChecked, hold } = useJustChecked()
   /** The last item deleted here, until something else is done. */
   const [removed, setRemoved] = useState<Item | null>(null)
@@ -62,16 +62,15 @@ function List() {
   )
 
   function content() {
-    if (!items && !problem) return <p role="status">Un momento…</p>
-    if (!items) {
-      return (
-        <>
-          <h2>La lista non è ancora arrivata</h2>
-          <p>Comparirà qui da sola. Intanto puoi già aggiungere prodotti.</p>
-        </>
-      )
-    }
-    if (items.length === 0) {
+    const waiting = problem ? (
+      <>
+        <h2>La lista non è ancora arrivata</h2>
+        <p>Comparirà qui da sola. Intanto puoi già aggiungere prodotti.</p>
+      </>
+    ) : (
+      <p role="status">Un momento…</p>
+    )
+    if (loaded && items.length === 0) {
       return (
         <>
           <h2>La lista è vuota</h2>
@@ -84,7 +83,7 @@ function List() {
     const groups = groupByAisle(items.filter((item) => !item.done || justChecked.has(item.id)))
     return (
       <>
-        <h2>{left > 0 ? `${left} da comprare` : 'Tutto preso'}</h2>
+        {loaded ? <h2>{left > 0 ? `${left} da comprare` : 'Tutto preso'}</h2> : waiting}
         {groups.map(({ label, items }) => (
           <section key={label}>
             {label && <h3>{label}</h3>}

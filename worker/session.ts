@@ -70,6 +70,16 @@ export const requireSession = defineMiddleware<SessionEnv>(async (c, next) => {
   await next()
 })
 
+/**
+ * Refuses a request that a window still open on another family made after this device changed family. The header is only
+ * compared: what a request can read and change always comes from the session. Use it after `requireSession`.
+ */
+export const requireSameFamily = defineMiddleware<SessionEnv>(async (c, next) => {
+  const shown = c.req.header('X-Family-Id')
+  if (shown !== undefined && shown !== c.get('familyId')) throw apiError(409, 'other_family')
+  await next()
+})
+
 /** Refuses state-changing requests that do not come from the app itself. */
 export const requireSameOrigin = defineMiddleware(async (c, next) => {
   const safe = c.req.method === 'GET' || c.req.method === 'HEAD'

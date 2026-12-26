@@ -1,5 +1,5 @@
-import { expect, it, vi } from 'vitest'
-import { api, ApiError } from './api.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, ApiError, serverNow } from './api.ts'
 
 function stubFetch(answer: Response | Error) {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => {
@@ -24,6 +24,12 @@ it('sends the body as JSON', async () => {
     headers: { 'Content-Type': 'application/json' },
     body: '{"name":"Latte"}',
   })
+})
+
+it('says which family the call is for', async () => {
+  const fetch = stubFetch(new Response(null, { status: 204 }))
+  await api('/items/1', { method: 'DELETE', family: 'f1' })
+  expect(fetch).toHaveBeenCalledWith('/api/items/1', { method: 'DELETE', headers: { 'X-Family-Id': 'f1' } })
 })
 
 it('returns undefined for an empty 204 answer', async () => {
@@ -52,4 +58,42 @@ it('gives up when its signal says so', async () => {
   const answer = api('/items', { signal: controller.signal }).catch((e: unknown) => e)
   controller.abort()
   expect(await answer).toMatchObject({ status: 0, code: 'offline' })
+})
+
+describe('serverNow', () => {
+  const NOW = Date.parse('2026-01-02T10:00:00.400Z')
+  const answer = (date: string | null, status = 200) => Response.json({}, { status, headers: date ? { Date: date } : {} })
+  const skew = async (response: Response, tookMs = 0) => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+    vi.stubGlobal('fetch', async () => {
+      vi.setSystemTime(NOW + tookMs)
+      return response
+    })
+    await api('/x').catch(() => {})
+    return serverNow() - Date.now()
+  }
+  afterEach(async () => {
+    await skew(answer('Fri, 02 Jan 2026 10:00:00 GMT'))
+    vi.useRealTimers()
+  })
+
+  it('is the clock of the phone when the two agree, also after a slow answer', async () => {
+    expect(await skew(answer('Fri, 02 Jan 2026 10:00:00 GMT'))).toBe(0)
+    expect(await skew(answer('Fri, 02 Jan 2026 10:00:00 GMT'), 9000)).toBe(0)
+    expect(await skew(answer('Fri, 02 Jan 2026 10:00:09 GMT'), 9000)).toBe(0)
+  })
+
+  it('corrects a clock that is ahead or behind, never into the future of the server', async () => {
+    expect(await skew(answer('Fri, 02 Jan 2026 09:00:00 GMT'))).toBe(-3_600_400)
+    expect(await skew(answer('Fri, 02 Jan 2026 11:00:00 GMT'))).toBe(3_599_600)
+    // The clock was put right.
+    expect(await skew(answer('Fri, 02 Jan 2026 10:00:00 GMT'))).toBe(0)
+  })
+
+  it('keeps what it knew after an answer without a date, or not from the Worker', async () => {
+    await skew(answer('Fri, 02 Jan 2026 09:00:00 GMT'))
+    expect(await skew(answer(null))).toBe(-3_600_400)
+    const page = new Response('<!doctype html>', { headers: { Date: 'Thu, 01 Jan 1970 00:00:00 GMT' } })
+    expect(await skew(page)).toBe(-3_600_400)
+  })
 })
