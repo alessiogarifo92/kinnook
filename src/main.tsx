@@ -10,6 +10,10 @@ import './styles/calendar.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App.tsx'
+import { startServiceWorker } from './lib/update.ts'
+
+// Only the build has one.
+if (import.meta.env.PROD) startServiceWorker()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

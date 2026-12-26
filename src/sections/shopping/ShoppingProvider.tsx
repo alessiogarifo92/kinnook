@@ -35,9 +35,9 @@ export function useUnsentChanges() {
   return { unsent, flush: store.flush }
 }
 
-/** The list, kept up to date while the calling screen is shown, and its actions. */
-export function useShoppingList() {
+/** The list, kept up to date while the calling screen is shown, and its actions. `everyMs` is for `watch` of the store. */
+export function useShoppingList(everyMs?: number) {
   const store = useStore()
-  useEffect(() => store.watch(), [store])
+  useEffect(() => store.watch(everyMs), [store, everyMs])
   return { ...useSyncExternalStore(store.subscribe, store.getSnapshot), store }
 }

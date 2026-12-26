@@ -23,7 +23,11 @@ export default defineConfig({
   use: { baseURL, trace: 'on-first-retry' },
   projects: [
     { name: 'pixel', use: { ...devices['Pixel 7'] } },
-    { name: 'iphone', use: { ...devices['iPhone 15'], browserName: iphoneBrowser } },
+    {
+      name: 'iphone',
+      // Playwright supports service workers only in Chromium; in WebKit the app runs without one.
+      use: { ...devices['iPhone 15'], browserName: iphoneBrowser, serviceWorkers: iphoneBrowser === 'webkit' ? 'block' : 'allow' },
+    },
   ],
   webServer: {
     // The production build in the Workers runtime, with a local D1 database.

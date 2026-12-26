@@ -11,7 +11,12 @@
 - Money: integer cents. Who-owes-whom is computed from expenses, never stored.
 - No push notifications in the MVP.
 - Tests: Vitest (unit, API against local D1), Playwright on Pixel and iPhone profiles. CI: GitHub Actions.
-- Deploy: wrangler; needs a Cloudflare API token from the owner.
+- Deploy: wrangler; needs a Cloudflare API token from the owner. Migrations first, then the code (`docs/deploy.md`).
+- Offline shell: a service worker (`sw/`) keeps the page, scripts, styles and fonts of one build, in a cache of its own, and
+  never an answer of `/api`. Pages come from the network first, the saved one after 3 seconds without an answer. An open app
+  with an older version loads again at the next change of screen (`src/lib/update.ts`).
+- Oggi has no endpoint of its own: it reads events, items, balances and recipes, the items once a minute. Its recipe
+  changes every day and is the same for the whole family. Events, balances and recipes are not kept for offline use.
 
 ## Data model (D1)
 All tables except `families` carry `family_id`; ids are random strings; times are UTC ISO-8601; all-day dates are `YYYY-MM-DD`.
@@ -96,7 +101,7 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   `PATCH /items/:id` `{done, at}`, `DELETE /items/:id`. `at` is when the user did it. Changes answer 204 also when they
   change nothing, so a queue can be replayed.
 - The phone keeps the last answer and the unsent changes in localStorage, by family; both are deleted when the session
-  ends or changes family. Logging out tries to send the changes first, and warns if some are left. Changes are sent in order from any screen; the list is read every 3 seconds, only while it is on screen.
+  ends or changes family. Logging out tries to send the changes first, and warns if some are left. Changes are sent in order from any screen; the list is read every 3 seconds, only while it is on screen (every minute on Oggi, which only counts).
 - Conflicts: for check-offs the last write wins by `at`, not by arrival, so a phone that was offline does not undo what
   was done after. The phone dates a change later than the version it saw; the server counts a future `at` as now.
   A phone whose clock is wrong corrects it with the `Date` of the answers. Limits: a change made before the first answer

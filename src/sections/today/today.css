@@ -1,0 +1,13 @@
+/* Oggi: rows that lead to another section, named at the right. */
+.reminders {
+  margin-top: var(--space-3);
+}
+
+.sheet .reminder small {
+  flex: none;
+  font-size: var(--text-xs);
+}
+
+.today-error {
+  margin-top: var(--space-4);
+}

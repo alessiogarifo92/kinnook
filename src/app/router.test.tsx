@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
+import { isUpdateReady, loadPage } from '../lib/update.ts'
 import { Link, navigate, useHash, usePath } from './router.tsx'
+
+// jsdom cannot load pages.
+vi.mock('../lib/update.ts', () => ({ isUpdateReady: vi.fn(() => false), loadPage: vi.fn() }))
 
 function Path() {
   return <output>{usePath()}</output>
@@ -62,4 +66,14 @@ it('replaces the current history entry when asked', () => {
   navigate('/conti', { replace: true })
   expect(window.location.pathname).toBe('/conti')
   expect(window.history.length).toBe(before)
+})
+
+it('loads the page instead when a new version of the app is ready', () => {
+  vi.mocked(isUpdateReady).mockReturnValueOnce(true).mockReturnValueOnce(true)
+  render(<Path />)
+  act(() => navigate('/spesa'))
+  expect(loadPage).toHaveBeenLastCalledWith('/spesa', false)
+  expect(path()).toBe('/')
+  navigate('/conti', { replace: true })
+  expect(loadPage).toHaveBeenLastCalledWith('/conti', true)
 })

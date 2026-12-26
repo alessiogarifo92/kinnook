@@ -18,10 +18,8 @@ test('the tab bar opens every section', async ({ page }, testInfo) => {
     await expect(page).toHaveURL(path)
     await expect(page).toHaveTitle(`${label} · Kinnook`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(label)
-    if (label !== 'Agenda') {
-      const empty = { Spesa: 'La lista è vuota', Conti: 'Nessuna spesa', Ricette: 'Nessuna ricetta' }[label] ?? 'Sezione in arrivo'
-      await expect(page.getByText(empty)).toBeVisible()
-    }
+    const empty = { Spesa: 'La lista è vuota', Conti: 'Nessuna spesa', Ricette: 'Nessuna ricetta' }[label] ?? 'Nessun impegno.'
+    await expect(page.getByText(empty)).toBeVisible()
     await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', color)
     await expect(page.locator('.app')).toHaveCSS('background-color', rgb(color))
     await shot(page, testInfo, label.toLowerCase())

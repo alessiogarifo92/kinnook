@@ -19,6 +19,7 @@ npm run dev        # applies the migrations, then serves app and API on http://l
 | `npm run test:e2e` | Playwright smoke against the production build, on Pixel (Chromium) and iPhone (WebKit) profiles |
 | `npm run preview` | Serves the last `npm run build` on http://localhost:4173 |
 | `npm run db:migrate` | Applies `migrations/` to the local database (`rm -rf .wrangler/state` resets it) |
+| `npm run deploy` | Builds, migrates the remote database and deploys, only with the owner's yes: see `docs/deploy.md` |
 | `npm run icons` | Regenerates the PNG icons from `public/icons/icon.svg` |
 
 The smoke needs the browsers once: `npx playwright install chromium webkit`. Where only Chromium is available, use
@@ -36,6 +37,8 @@ run them in two checkouts at once.
 - `migrations/`: D1 schema. Add a new numbered file; never edit one that has been released.
 - `src/sections/<section>/`: one folder per section. Its screen receives the path parts after the section address.
 - `src/app/`: router, frame, tab bar, icons. Every screen is a `<Frame>` with one `<PrimaryButton>`.
+- `sw/`: the service worker that opens the app offline, and the Vite plugin that builds it into `/sw.js`. Only the build
+  has it, not `npm run dev`.
 - `src/family/`: welcome, create, join, recovery and member screens. `useMe()` in `src/app/session.tsx` gives every
   section the member, the family and all members; `src/app/Member.tsx` has the avatar and the chip that show them.
 - `worker/items.ts`: rules of the shopping list, and `addItems` for the modules that add to it. `src/sections/shopping/store.ts`

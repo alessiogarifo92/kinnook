@@ -63,7 +63,7 @@ test('add, check off, undo and delete, seen on another phone within 5 seconds', 
   problems.expectNone()
 })
 
-test('offline: the list opens, changes wait, and reach the other phone afterwards', async ({ page, browser }, testInfo) => {
+test('offline: the list opens, changes wait, and reach the other phone afterwards', async ({ page, browser, browserName }, testInfo) => {
   await signIn(page)
   await page.goto('/spesa/nuovo')
   await add(page, 'Latte')
@@ -74,8 +74,13 @@ test('offline: the list opens, changes wait, and reach the other phone afterward
   await page.getByRole('link', { name: 'Indietro' }).tap()
   await expect(page.getByRole('listitem')).toHaveCount(3)
 
-  // There is no service worker yet, so the page itself must load: only the API is cut for the reload.
-  await page.route('**/api/**', (route) => route.abort('internetdisconnected'))
+  // Without the service worker (playwright.config.ts) the page itself must load: only the API is cut for the reload.
+  if (browserName === 'chromium') {
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
+    await page.context().setOffline(true)
+  } else {
+    await page.route('**/api/**', (route) => route.abort('internetdisconnected'))
+  }
   await page.reload()
   await expect(page.getByRole('alert')).toContainText('senza connessione')
   await expect(page.getByRole('listitem')).toHaveCount(3)
@@ -99,7 +104,7 @@ test('offline: the list opens, changes wait, and reach the other phone afterward
   await page.context().setOffline(false)
   await expect(row(phone, 'Basilico')).toBeVisible({ timeout: 8000 })
   await expect(phone.getByRole('listitem')).toHaveText([/^Uova/, /^Basilico/])
-  await page.getByRole('link', { name: 'Spesa' }).tap()
+  await page.getByRole('link', { name: 'Spesa', exact: true }).tap()
   await expect(page.getByRole('listitem')).toHaveText([/^Uova/, /^Basilico/])
   await expect(page.getByRole('alert')).toHaveCount(0)
   await phone.context().close()

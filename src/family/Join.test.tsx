@@ -33,7 +33,7 @@ describe('from an opened link', () => {
 
     type('Il tuo nome', 'Luca')
     tapJoin()
-    expect(await screen.findByText('Sezione in arrivo')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Aggiungi' })).toBeTruthy()
     expect(redeems()).toEqual([{ route: 'POST /join', body: { token, name: 'Luca' } }])
     expect(window.location.pathname + window.location.hash).toBe('/')
   })
@@ -105,7 +105,7 @@ describe('when joining fails', () => {
     open(`#${token}`)
     await screen.findByRole('heading', heading)
     tapJoin()
-    expect(await screen.findByText('Sezione in arrivo')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Aggiungi' })).toBeTruthy()
   })
 
   it('goes on at the second tap when the connection was lost for longer', async () => {
@@ -118,7 +118,7 @@ describe('when joining fails', () => {
     routes['POST /join'] = failure(410, 'invite_used')
     routes['GET /me'] = { ...me, member: luca }
     tapJoin()
-    expect(await screen.findByText('Sezione in arrivo')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Aggiungi' })).toBeTruthy()
   })
 
   it('does not take the old session of the device for a success', async () => {
@@ -176,7 +176,7 @@ describe('an invite already used, on a device that is in a family', () => {
     expect(await screen.findByRole('heading', { name: 'Sei già in famiglia' })).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Vai a Oggi' }))
-    expect(await screen.findByText('Sezione in arrivo')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Aggiungi' })).toBeTruthy()
   })
 
   it('is an ordinary error when it was pasted', async () => {
@@ -193,7 +193,7 @@ describe('from a pasted link', () => {
     await screen.findByRole('heading', { name: 'Ti invita la famiglia Rossi' })
     type('Il tuo nome', 'Luca')
     tapJoin()
-    await screen.findByText('Sezione in arrivo')
+    await screen.findByRole('button', { name: 'Aggiungi' })
     expect(redeems()).toEqual([{ route: 'POST /join', body: { token, name: 'Luca' } }])
   })
 
@@ -217,7 +217,7 @@ it('lets an existing member back in and offers to log out the other devices', as
   expect(screen.getByText(/calendario smette di aggiornarsi.*collegarlo di nuovo/)).toBeTruthy()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Disconnetti gli altri miei telefoni' }))
   tapJoin('Entra come Luca')
-  await screen.findByText('Sezione in arrivo')
+  await screen.findByRole('button', { name: 'Aggiungi' })
   expect(redeems()[0]!.body).toEqual({ token, logOutOthers: true })
 })
 

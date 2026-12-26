@@ -11,6 +11,7 @@
     "build": "vite build",
     "preview": "npm run db:migrate && vite preview",
     "db:migrate": "wrangler d1 migrations apply DB --local -y",
+    "deploy": "npm run build && wrangler d1 migrations apply DB --remote && wrangler deploy",
     "types": "wrangler types",
     "typecheck": "npm run types && tsc -b",
     "lint": "eslint .",

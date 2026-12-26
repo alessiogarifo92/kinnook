@@ -14,6 +14,9 @@ export function isDate(value: string) {
 
 export const addDays = (date: string, days: number) => new Date(parse(date) + days * DAY_MS).toISOString().slice(0, 10)
 
+/** Grows by one every day. */
+export const dayNumber = (date: string) => parse(date) / DAY_MS
+
 /** The Monday on or before a date. */
 export const startOfWeek = (date: string) => addDays(date, -((new Date(parse(date)).getUTCDay() + 6) % 7))
 

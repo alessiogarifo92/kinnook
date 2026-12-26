@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type ComponentProps } from 'react'
+import { isUpdateReady, loadPage } from '../lib/update.ts'
 
 const listeners = new Set<() => void>()
 
@@ -22,9 +23,13 @@ export function useHash() {
   return useSyncExternalStore(subscribe, () => window.location.hash.slice(1))
 }
 
-/** `replace` drops the current page from the history, for pages that make no sense once left. */
+/**
+ * `replace` drops the current page from the history, for pages that make no sense once left. When a new version of the app
+ * is ready the page is loaded again, which starts it.
+ */
 export function navigate(path: string, { replace = false } = {}) {
   if (path === window.location.pathname + window.location.hash) return
+  if (isUpdateReady()) return loadPage(path, replace)
   if (replace) window.history.replaceState(null, '', path)
   else window.history.pushState(null, '', path)
   listeners.forEach((listener) => listener())

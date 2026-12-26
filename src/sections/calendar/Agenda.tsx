@@ -61,7 +61,8 @@ function Days({ day, occurrences }: { day: string; occurrences: Occurrence[] }) 
   ))
 }
 
-function EventRow({ event }: { event: Occurrence }) {
+/** An event with its time and people, which leads to its page. */
+export function EventRow({ event }: { event: Occurrence }) {
   const { members } = useMe()
   return (
     <Link className="row event-row" href={occurrencePath(event.eventId, event.date)}>

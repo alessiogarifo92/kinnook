@@ -31,7 +31,6 @@ it.each([
   expect(title()).toBe(name)
   expect(currentTab()).toBe(name)
   expect(container.querySelector('.app')?.getAttribute('data-section')).toBe(id)
-  if (id === 'today') expect(screen.getByText(/in arrivo/)).toBeTruthy()
 })
 
 it('changes section from the tab bar', async () => {

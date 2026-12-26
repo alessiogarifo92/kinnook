@@ -59,6 +59,26 @@ describe('polling', () => {
     expect(calls).toHaveLength(2)
   })
 
+  it('reads less often for a screen that asks so, but sends changes and serves the list as always', async () => {
+    const { store, calls } = open({ 'GET /items': [], 'POST /items': noContent }, { watch: false })
+    const reads = () => calls.filter(({ route }) => route === 'GET /items').length
+    const leave = store.watch(60_000)
+    await settle()
+    expect(reads()).toBe(1)
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(reads()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(reads()).toBe(2)
+
+    // The shopping list opens: at once, then at its own pace.
+    leave()
+    stops.push(store.watch())
+    await settle()
+    expect(reads()).toBe(3)
+    await poll()
+    expect(reads()).toBe(4)
+  })
+
   it('does nothing on the other screens', async () => {
     const { calls } = open({ 'GET /items': [] }, { watch: false })
     await poll()

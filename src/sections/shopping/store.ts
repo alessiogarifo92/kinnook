@@ -77,7 +77,8 @@ export function createListStore(familyId: string) {
 
   const listeners = new Set<() => void>()
   let started = false
-  let watchers = 0
+  /** How often each screen that shows the list wants it read. */
+  const watchers = new Set<{ everyMs: number }>()
   let syncing = false
   /** The end of the last exchange. */
   let synced = Promise.resolve()
@@ -125,7 +126,7 @@ export function createListStore(familyId: string) {
     syncing = true
     let result: Snapshot['problem'] = null
     try {
-      while (started && (watchers > 0 || (saved.queue.length > 0 && !result))) {
+      while (started && (watchers.size > 0 || (saved.queue.length > 0 && !result))) {
         const next = result ? undefined : saved.queue[0]
         if (next) {
           try {
@@ -178,8 +179,8 @@ export function createListStore(familyId: string) {
 
   function plan() {
     clearTimeout(timer)
-    const needed = watchers > 0 || saved.queue.length > 0
-    if (started && needed && document.visibilityState === 'visible') timer = setTimeout(() => void sync(), POLL_MS)
+    const pace = saved.queue.length > 0 ? POLL_MS : Math.min(...[...watchers].map(({ everyMs }) => everyMs))
+    if (started && pace < Infinity && document.visibilityState === 'visible') timer = setTimeout(() => void sync(), pace)
   }
 
   function onVisibility() {
@@ -212,11 +213,12 @@ export function createListStore(familyId: string) {
     },
 
     /** Keeps the list up to date while it is on screen. Returns the function that ends it. */
-    watch() {
-      watchers++
+    watch(everyMs = POLL_MS) {
+      const watcher = { everyMs }
+      watchers.add(watcher)
       void sync()
       return () => {
-        watchers--
+        watchers.delete(watcher)
         plan()
       }
     },
