@@ -1,6 +1,6 @@
 # Design: fridge board (draft A) + lane calendar (from draft B)
 
-Mockups: `docs/design/`. UI language: Italian. Mobile first (390px).
+Mockups: `docs/design/` (A and B direction, D other screens in the final style). UI language: Italian. Mobile first (390px).
 
 ## Tokens
 - Colors: ground `#E6ECEE`, surface `#FFFFFF`, ink `#1E2A32`, muted `#53626C`, tomato (primary) `#A83220`,

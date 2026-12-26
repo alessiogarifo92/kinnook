@@ -11,3 +11,35 @@
 - No push notifications in the MVP.
 - Tests: Vitest (unit, API against local D1), Playwright on Pixel and iPhone profiles. CI: GitHub Actions.
 - Deploy: wrangler; needs a Cloudflare API token from the owner.
+
+## Data model (D1)
+All tables except `families` carry `family_id`; ids are random strings; times are UTC ISO-8601; all-day dates are `YYYY-MM-DD`.
+- families(id, name, currency='EUR', timezone='Europe/Rome', ics_token_hash)
+- members(id, family_id, name, color, removed_at)
+- sessions(token_hash, member_id, family_id, last_seen_at, expires_at)
+- invites(token_hash, family_id, member_id NULL, expires_at, used_at)
+- items(id, family_id, name, qty, aisle, added_by, done_at, deleted_at, updated_at)
+- events(id, family_id, title, start, end, all_day, repeat NULL|daily|weekly|monthly|yearly, repeat_until, place)
+- event_members(family_id, event_id, member_id)
+- expenses(id, family_id, title, amount_cents, category, paid_by, date, kind expense|settlement, deleted_at)
+- expense_shares(family_id, expense_id, member_id, cents)  -- sum equals amount_cents
+- recipes(id, family_id, title, servings, steps, created_by, deleted_at)
+- ingredients(family_id, recipe_id, position, name, qty)
+
+## API
+JSON under `/api`, session cookie, family id always taken from the session, never from the request.
+`POST /families`, `POST /invites`, `POST /join`, `GET /me`, CRUD on `/items`, `/events`, `/expenses`,
+`/recipes`, `GET /balances`, `POST /recipes/:id/to-list`, `GET /ics/:token`.
+
+## Security
+- Tokens: 256 random bits, only the SHA-256 is stored. Invites expire in 7 days, single use.
+- Invite token travels in the URL fragment so it does not reach server logs.
+- Cookie: HttpOnly, Secure, SameSite=Lax; state-changing requests check `Origin`.
+- `POST /families` is public: protect it with a setup secret (Worker secret) so strangers cannot create families.
+- A removed member's sessions are deleted. Rate-limit `join`.
+- ICS URL is a secret; it can be regenerated.
+
+## iPhone caveat
+An installed iOS web app does not share storage with Safari: a link opened in Safari does not log in the
+installed app. The join screen must accept a pasted invite link or code inside the installed app, and the
+join page must say "install first, then paste".
