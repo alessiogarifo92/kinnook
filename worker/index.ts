@@ -1,8 +1,11 @@
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import type { AppEnv } from './env.ts'
+import { calendarLink } from './routes/calendar-link.ts'
+import { events } from './routes/events.ts'
 import { families } from './routes/families.ts'
 import { health } from './routes/health.ts'
+import { ics } from './routes/ics.ts'
 import { invites } from './routes/invites.ts'
 import { items } from './routes/items.ts'
 import { join } from './routes/join.ts'
@@ -25,6 +28,7 @@ app.route('/health', health)
 app.route('/families', families)
 app.route('/join', join)
 app.route('/recovery', recovery)
+app.route('/ics', ics)
 
 // Everything mounted below this line needs a session.
 app.use(requireSession)
@@ -33,6 +37,8 @@ app.route('/logout', logout)
 app.route('/invites', invites)
 app.route('/members', members)
 app.route('/items', items)
+app.route('/events', events)
+app.route('/calendar-link', calendarLink)
 
 // Every error is `{ "error": "<code>" }` with a matching status; the client reads it in src/lib/api.ts.
 app.notFound((c) => c.json({ error: 'not_found' }, 404))

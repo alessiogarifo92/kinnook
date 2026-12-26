@@ -15,6 +15,12 @@ const messages = new Map([
   ['invite_expired', 'Questo link è scaduto. Chiedine uno nuovo a chi è già in famiglia.'],
   ['invite_used', 'Questo link è già stato usato. Se eri tu, chiedi in famiglia un link per rientrare; altrimenti un nuovo invito.'],
   ['member_not_found', 'Questa persona non è più in famiglia.'],
+  ['invalid_title', 'Scrivi che cosa c’è da fare, al massimo 100 lettere.'],
+  ['invalid_date', 'Scegli un giorno valido.'],
+  ['invalid_time', 'Scegli l’ora, oppure “Tutto il giorno”.'],
+  ['invalid_repeat_end', 'La fine non può venire prima del primo giorno.'],
+  ['no_members', 'Scegli almeno una persona.'],
+  ['event_not_found', 'Questo evento non c’è più.'],
 ])
 
 /** What to tell the user about a failed call. */

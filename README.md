@@ -41,6 +41,9 @@ run them in two checkouts at once.
 - `worker/items.ts`: rules of the shopping list, and `addItems` for the modules that add to it. `src/sections/shopping/store.ts`
   is its copy on the phone: queue, polling, offline.
 - `src/app/Field.tsx`, `src/app/useAction.ts`, `src/styles/controls.css`: fields, button actions, rows and chips.
+- `worker/events.ts`: `loadOccurrences()` gives what happens between two days, recurrence included; `useOccurrences()` in
+  `src/sections/calendar/events.ts` does the same for a screen. `worker/ics.ts` writes the calendar feed.
+- `src/app/useApi.ts`: reads an API path for a screen, once or regularly while the app is visible.
 - `src/lib/messages.ts`: the Italian text of every API error code.
 - `src/lib/api.ts`: the only way the app calls the API.
 - `src/styles/tokens.css`: the tokens of `DESIGN.md` as CSS variables.

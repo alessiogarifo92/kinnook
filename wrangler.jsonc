@@ -9,6 +9,9 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  // Workers Logs are on by default and record the address of every request; the one of a calendar feed holds its secret
+  // token. Errors are still logged. Read by both environments.
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
   // Set with `wrangler secret put`; locally they come from .dev.vars (see .dev.vars.example).
   "secrets": { "required": ["SETUP_SECRET", "RECOVERY_SECRET"] },
   // The all-zero ids are placeholders: local development ignores them. Replace each one with the id

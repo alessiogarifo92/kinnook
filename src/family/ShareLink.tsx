@@ -15,8 +15,8 @@ type ShareLinkProps = {
 
 /** Shows a fresh invite link and hands it to the share sheet of the phone, or to the clipboard. */
 export function ShareLink({ token, back, memberName, children }: ShareLinkProps) {
-  const { message, copy } = useCopyLink(token, 'Tieni premuto sul link e scegli Copia.')
   const url = inviteLink(token)
+  const { message, copy } = useCopyLink(url, 'Tieni premuto sul link e scegli Copia.')
   const canShare = typeof navigator.share === 'function'
 
   async function share() {

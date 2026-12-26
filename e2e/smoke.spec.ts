@@ -18,7 +18,9 @@ test('the tab bar opens every section', async ({ page }, testInfo) => {
     await expect(page).toHaveURL(path)
     await expect(page).toHaveTitle(`${label} · Kinnook`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(label)
-    await expect(page.getByText(path === '/spesa' ? 'La lista è vuota' : 'Sezione in arrivo')).toBeVisible()
+    if (label !== 'Agenda') {
+      await expect(page.getByText(path === '/spesa' ? 'La lista è vuota' : 'Sezione in arrivo')).toBeVisible()
+    }
     await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', color)
     await expect(page.locator('.app')).toHaveCSS('background-color', rgb(color))
     // Screenshots for the manual check.

@@ -1,0 +1,197 @@
+import type { FeedEvent } from './ics.ts'
+import { isDate } from './lib/dates.ts'
+import { apiError } from './lib/errors.ts'
+import { occurrenceDates, type Schedule } from './lib/recurrence.ts'
+
+/** What a member writes. `time` is null when the event lasts all day; `memberIds` has no duplicates. */
+export type EventInput = Schedule & { title: string; time: string | null; memberIds: string[] }
+
+/** One day on which an event happens. The client type is `Occurrence` in src/sections/calendar/events.ts. */
+export type Occurrence = {
+  eventId: string
+  date: string
+  title: string
+  time: string | null
+  repeats: boolean
+  memberIds: string[]
+}
+
+type EventRow = Schedule & { id: string; title: string; time: string | null; memberIds: string }
+
+const COLUMNS = `e.id, e.title, e.date, e.time, e.repeat, e.repeat_until AS repeatUntil,
+  (SELECT json_group_array(member_id) FROM event_members WHERE family_id = e.family_id AND event_id = e.id) AS memberIds`
+const CANCELLED =
+  '(SELECT json_group_array(date ORDER BY date) FROM event_exceptions WHERE family_id = e.family_id AND event_id = e.id)'
+
+/**
+ * What happens in a family between two days, both included, in the order to show it. Dates and times are local to the
+ * family. For a single day pass it twice.
+ */
+export async function loadOccurrences(db: D1Database, familyId: string, from: string, to: string): Promise<Occurrence[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${COLUMNS}, ${CANCELLED} AS cancelled FROM events e
+       WHERE e.family_id = ?1 AND e.date <= ?3
+         AND (e.date >= ?2 OR (e.repeat IS NOT NULL AND (e.repeat_until IS NULL OR e.repeat_until >= ?2)))`,
+    )
+    .bind(familyId, from, to)
+    .all<EventRow & { cancelled: string }>()
+
+  return results
+    .flatMap((row) => {
+      const cancelled = JSON.parse(row.cancelled) as string[]
+      const memberIds = JSON.parse(row.memberIds) as string[]
+      return occurrenceDates(row, from, to)
+        .filter((date) => !cancelled.includes(date))
+        .map((date) => ({ eventId: row.id, date, title: row.title, time: row.time, repeats: row.repeat !== null, memberIds }))
+    })
+    .sort((a, b) => sortKey(a).localeCompare(sortKey(b), 'it'))
+}
+
+/** All-day events come before the first time of the day. */
+const sortKey = ({ date, time, title }: Occurrence) => `${date} ${time ?? '00:00'} ${time === null ? 0 : 1} ${title}`
+
+/** The event that happens on a day. A day that is cancelled, or on which it never happens, is a 404. */
+export async function loadEventOn(db: D1Database, familyId: string, id: string, date: string) {
+  if (!isDate(date)) throw apiError(404, 'event_not_found')
+  const row = await db
+    .prepare(
+      `SELECT ${COLUMNS} FROM events e
+       WHERE e.family_id = ?1 AND e.id = ?2
+         AND NOT EXISTS (SELECT 1 FROM event_exceptions WHERE family_id = ?1 AND event_id = ?2 AND date = ?3)`,
+    )
+    .bind(familyId, id, date)
+    .first<EventRow>()
+  if (!row || occurrenceDates(row, date, date).length === 0) throw apiError(404, 'event_not_found')
+  return { ...row, memberIds: JSON.parse(row.memberIds) as string[] }
+}
+
+/** Every event of a family for its calendar feed. */
+export async function loadFeedEvents(db: D1Database, familyId: string): Promise<FeedEvent[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT e.id, e.title, e.date, e.time, e.repeat, e.repeat_until AS repeatUntil, ${CANCELLED} AS cancelled,
+         (SELECT json_group_array(m.name ORDER BY m.rowid)
+          FROM event_members em JOIN members m ON m.family_id = em.family_id AND m.id = em.member_id
+          WHERE em.family_id = e.family_id AND em.event_id = e.id) AS who
+       FROM events e WHERE e.family_id = ? ORDER BY e.date, e.id`,
+    )
+    .bind(familyId)
+    .all<Schedule & { id: string; title: string; time: string | null; cancelled: string; who: string }>()
+  return results.map((row) => ({
+    ...row,
+    cancelled: JSON.parse(row.cancelled) as string[],
+    who: JSON.parse(row.who) as string[],
+  }))
+}
+
+/** SQL condition: everybody in the JSON array ?3 is an active member of the family ?1. */
+const MEMBERS_ACTIVE = `(SELECT count(*) FROM members
+  WHERE family_id = ?1 AND removed_at IS NULL AND id IN (SELECT value FROM json_each(?3))) = json_array_length(?3)`
+
+/** Links the members of the JSON array ?3 to the event ?2, on the same condition as the statement that saves it. */
+const linkMembers = (db: D1Database, familyId: string, id: string, members: string) =>
+  db
+    .prepare(
+      `INSERT INTO event_members (family_id, event_id, member_id)
+       SELECT e.family_id, e.id, chosen.value FROM events e, json_each(?3) chosen
+       WHERE e.family_id = ?1 AND e.id = ?2 AND ${MEMBERS_ACTIVE}`,
+    )
+    .bind(familyId, id, members)
+
+// Events have no length yet, so end_date is always the start.
+const INSERT_EVENT = `INSERT INTO events (family_id, id, title, date, time, end_date, all_day, repeat, repeat_until)
+  SELECT ?1, ?2, ?4, ?5, ?6, ?5, ?6 IS NULL, ?7, ?8 WHERE ${MEMBERS_ACTIVE}`
+
+export async function createEvent(db: D1Database, familyId: string, input: EventInput) {
+  const id = crypto.randomUUID()
+  const { title, date, time, repeat, repeatUntil } = input
+  const members = JSON.stringify(input.memberIds)
+  const [created] = await db.batch([
+    db.prepare(INSERT_EVENT).bind(familyId, id, members, title, date, time, repeat, repeatUntil),
+    linkMembers(db, familyId, id, members),
+  ])
+  if (created!.meta.changes === 0) throw apiError(404, 'member_not_found')
+  return id
+}
+
+/** Changes every occurrence. The cancelled ones stay so, except where the event is moved on purpose. */
+export async function updateEvent(db: D1Database, familyId: string, id: string, input: EventInput) {
+  const { title, date, time, repeat, repeatUntil } = input
+  const members = JSON.stringify(input.memberIds)
+  const results = await db.batch([
+    db
+      .prepare(
+        `DELETE FROM event_exceptions WHERE family_id = ?1 AND event_id = ?2 AND ${MEMBERS_ACTIVE} AND (
+           ?5 IS NULL OR (date = ?4 AND date <> (SELECT date FROM events WHERE family_id = ?1 AND id = ?2))
+         )`,
+      )
+      .bind(familyId, id, members, date, repeat),
+    db
+      .prepare(
+        `UPDATE events SET title = ?4, date = ?5, time = ?6, end_date = ?5, end_time = NULL, all_day = ?6 IS NULL,
+           repeat = ?7, repeat_until = ?8
+         WHERE family_id = ?1 AND id = ?2 AND ${MEMBERS_ACTIVE}`,
+      )
+      .bind(familyId, id, members, title, date, time, repeat, repeatUntil),
+    db.prepare(`DELETE FROM event_members WHERE family_id = ?1 AND event_id = ?2 AND ${MEMBERS_ACTIVE}`).bind(familyId, id, members),
+    linkMembers(db, familyId, id, members),
+  ])
+  if (results[1]!.meta.changes === 0) throw await refusal(db, familyId, id)
+}
+
+export async function deleteEvent(db: D1Database, familyId: string, id: string) {
+  const { meta } = await db.prepare('DELETE FROM events WHERE family_id = ? AND id = ?').bind(familyId, id).run()
+  if (meta.changes === 0) throw apiError(404, 'event_not_found')
+}
+
+/** Cancels one occurrence of a repeating event. */
+export async function cancelOccurrence(db: D1Database, familyId: string, id: string, date: string) {
+  await loadEventOn(db, familyId, id, date)
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO event_exceptions (family_id, event_id, date)
+       SELECT family_id, id, ?3 FROM events WHERE family_id = ?1 AND id = ?2 AND repeat IS NOT NULL
+       ON CONFLICT DO NOTHING`,
+    )
+    .bind(familyId, id, date)
+    .run()
+  if (meta.changes === 0) throw apiError(404, 'event_not_found')
+}
+
+/**
+ * Changes one occurrence of a repeating event: a new event that does not repeat takes its place, and the day is
+ * cancelled in the series. Either both are saved or neither. Returns the id of the new event.
+ */
+export async function replaceOccurrence(db: D1Database, familyId: string, seriesId: string, day: string, input: EventInput) {
+  await loadEventOn(db, familyId, seriesId, day)
+  const id = crypto.randomUUID()
+  const members = JSON.stringify(input.memberIds)
+  const [created] = await db.batch([
+    db
+      .prepare(
+        `${INSERT_EVENT} AND EXISTS (SELECT 1 FROM events WHERE family_id = ?1 AND id = ?9 AND repeat IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM event_exceptions WHERE family_id = ?1 AND event_id = ?9 AND date = ?10)`,
+      )
+      .bind(familyId, id, members, input.title, input.date, input.time, null, null, seriesId, day),
+    linkMembers(db, familyId, id, members),
+    // Only if the new event has been saved.
+    db
+      .prepare(
+        `INSERT INTO event_exceptions (family_id, event_id, date)
+         SELECT family_id, ?3, ?4 FROM events WHERE family_id = ?1 AND id = ?2`,
+      )
+      .bind(familyId, id, seriesId, day),
+  ])
+  if (created!.meta.changes === 0) {
+    await loadEventOn(db, familyId, seriesId, day)
+    throw await refusal(db, familyId, seriesId)
+  }
+  return id
+}
+
+/** Why a change was not saved: the event is gone, or one of the people is. */
+async function refusal(db: D1Database, familyId: string, id: string) {
+  const event = await db.prepare('SELECT 1 FROM events WHERE family_id = ? AND id = ?').bind(familyId, id).first()
+  return apiError(404, event ? 'member_not_found' : 'event_not_found')
+}

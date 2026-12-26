@@ -31,8 +31,12 @@ All tables except `families` carry `family_id`; ids are random strings; times ar
 JSON under `/api`, session cookie, family id always taken from the session, never from the request.
 Without a session: `POST /families` (setup secret), `POST /recovery` and `/recovery/link` (recovery secret), `POST /join/preview` (reads an
 invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (with `memberId`: a re-join link),
-`DELETE /members/:id`, `POST /logout`, `/items` (below), CRUD on `/events`, `/expenses`,
-`/recipes`, `GET /balances`, `POST /recipes/:id/to-list`, `GET /ics/:token`.
+`DELETE /members/:id`, `POST /logout`, `/items` and `/events` (below), CRUD on `/expenses`,
+`/recipes`, `GET /balances`, `POST /recipes/:id/to-list`.
+- Events: `GET /events?from=&to=` lists occurrences (62 days at most), `POST /events`, `PUT` and `DELETE /events/:id` for every
+  occurrence, `GET`, `PUT` and `DELETE /events/:id/occurrences/:date` for one. Changing one cancels that day and adds a one-off event.
+- Calendar feed: `GET /calendar-link` tells whether the member has a link, `POST /calendar-link` creates or replaces it.
+  `GET /ics/:token` needs no session and has every event of the family; a wrong or replaced token is a 404.
 
 ## Shopping list sync
 - `GET /items`: not deleted, and not checked off for more than a day. `POST /items` `{id, name, qty, aisle, at}`,
@@ -59,7 +63,8 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   one that removes) and cancels all unused invites of the family. "Log out my other devices" does the same for
   the member who asks, except for the session being opened.
 - The device keeps the last `GET /me` in localStorage to open offline; a 401 or a logout deletes it.
-- ICS URL is a secret; it can be regenerated.
+- ICS URL is a secret; it can be regenerated. The token is part of the address, so `wrangler.jsonc` turns off invocation logs,
+  which record the address of every request.
 
 ## iPhone caveat
 An installed iOS web app does not share storage with Safari: a link opened in Safari does not log in the

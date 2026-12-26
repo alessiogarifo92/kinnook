@@ -1,0 +1,116 @@
+/* Agenda: week strip, event rows and event form. */
+.week-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sheet .week-top p {
+  margin: 0;
+  color: var(--section);
+  font: 700 var(--text-s) / 1.2 var(--font-title);
+}
+
+.week-top button {
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--section);
+  cursor: pointer;
+}
+
+.week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin: 0 calc(-1 * var(--space-2)) var(--space-2);
+}
+
+.week-days button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--row);
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--radius-field);
+  background: transparent;
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.week-days b {
+  font: 700 var(--text-l) / 1.2 var(--font-title);
+}
+
+.week-days button[aria-current] {
+  border-color: var(--section);
+}
+
+.week-days button[aria-pressed='true'] {
+  background: var(--section);
+  color: var(--paper);
+}
+
+.event-row b {
+  flex: none;
+  width: 54px;
+  font: 700 var(--text-m) / 1.2 var(--font-title);
+}
+
+.event-row .all-day {
+  font-size: var(--text-xs);
+}
+
+.event-people {
+  max-width: 40%;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.event-who {
+  margin-top: var(--space-3);
+}
+
+.choices {
+  margin-top: var(--space-4);
+}
+
+.choices p {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.chip.choice {
+  padding: var(--space-1) var(--space-4);
+}
+
+/* Safari sizes these two by their content and shows an empty one without height. */
+.event-form input[type='date'],
+.event-form input[type='time'] {
+  display: block;
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.event-form input::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+.steps {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.steps li {
+  padding: var(--space-1) 0;
+}

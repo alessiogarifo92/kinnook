@@ -1,5 +1,24 @@
-import { Placeholder } from '../../app/Placeholder.tsx'
+import { NotFound } from '../../app/NotFound.tsx'
+import { useMe } from '../../app/session.tsx'
+import { isDate, today } from '../../lib/dates.ts'
+import { Agenda } from './Agenda.tsx'
+import { CalendarLink } from './CalendarLink.tsx'
+import { EventPage } from './EventPage.tsx'
+import { NewEvent } from './NewEvent.tsx'
 
-export function Calendar() {
-  return <Placeholder title="Agenda" action="Aggiungi evento" text="Qui vedrai gli impegni di tutta la famiglia." />
+/**
+ * Pages under /agenda: the list from today or from `/<day>`, `/nuovo` and `/nuovo/<day>`, `/evento/<id>/<day>` with its
+ * own sub-pages, and `/collega` for Google and Apple Calendar.
+ */
+export function Calendar({ segments }: { segments: string[] }) {
+  const { family } = useMe()
+  const [first = today(family.timezone), second, third, ...rest] = segments
+
+  if (isDate(first) && second === undefined) return <Agenda day={first} />
+  if (first === 'nuovo' && third === undefined && (second === undefined || isDate(second))) return <NewEvent day={second} />
+  if (first === 'collega' && second === undefined) return <CalendarLink />
+  if (first === 'evento' && second !== undefined && third !== undefined && isDate(third)) {
+    return <EventPage key={`${second} ${third}`} id={second} day={third} segments={rest} />
+  }
+  return <NotFound />
 }
