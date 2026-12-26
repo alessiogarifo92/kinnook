@@ -1,9 +1,6 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { signIn, watchProblems } from './helpers.ts'
+import { expect, test, type Page } from '@playwright/test'
+import { shot, signIn, watchProblems } from './helpers.ts'
 
-// Screenshots for the manual check.
-const shot = (page: Page, testInfo: TestInfo, name: string) =>
-  page.screenshot({ path: `test-results/screens/${testInfo.project.name}-agenda-${name}.png` })
 const tap = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true }).tap()
 
 /** The day in Rome, `days` from now. */
@@ -26,7 +23,7 @@ test('create, change and delete events, and read them from a calendar app', asyn
   await signIn(page)
   await page.goto('/agenda')
   await expect(page.getByText('Nessun impegno.')).toBeVisible()
-  await shot(page, testInfo, 'vuota')
+  await shot(page, testInfo, 'agenda-vuota')
 
   // A weekly event from tomorrow.
   await tap(page, 'Aggiungi evento')
@@ -37,10 +34,10 @@ test('create, change and delete events, and read them from a calendar app', asyn
   // From here: the browser reports the refusal above as an error.
   const problems = watchProblems(page)
   await page.getByLabel('Ora').fill('17:00')
-  await shot(page, testInfo, 'nuovo-evento')
+  await shot(page, testInfo, 'agenda-nuovo-evento')
   await tap(page, 'Ogni settimana')
   await page.getByRole('button', { name: 'Marta' }).scrollIntoViewIfNeeded()
-  await shot(page, testInfo, 'nuovo-evento-ripetuto')
+  await shot(page, testInfo, 'agenda-nuovo-evento-ripetuto')
   await tap(page, 'Salva evento')
 
   await expect(page).toHaveURL(`/agenda/${romeDate(1)}`)
@@ -51,9 +48,9 @@ test('create, change and delete events, and read them from a calendar app', asyn
   await page.goto(`/agenda/${romeDate(8)}`)
   await swimming.tap()
   await expect(page.getByText('Ogni settimana')).toBeVisible()
-  await shot(page, testInfo, 'evento')
+  await shot(page, testInfo, 'agenda-evento')
   await tap(page, 'Modifica')
-  await shot(page, testInfo, 'quale-modificare')
+  await shot(page, testInfo, 'agenda-quale-modificare')
   await tap(page, /^Solo /)
   await page.getByLabel('Cosa').fill('Nuoto, gara')
   await page.getByLabel('Tutto il giorno').check()
@@ -65,18 +62,18 @@ test('create, change and delete events, and read them from a calendar app', asyn
   await page.goto(`/agenda/${romeDate(15)}`)
   await swimming.tap()
   await tap(page, 'Elimina')
-  await shot(page, testInfo, 'elimina')
+  await shot(page, testInfo, 'agenda-elimina')
   await tap(page, /^Solo /)
   await expect(page.getByText('Nessun impegno.')).toBeVisible()
 
   // The calendar app has the link, and no session.
   await page.goto('/agenda')
   await tap(page, 'Collega Google o Apple Calendar')
-  await shot(page, testInfo, 'collega')
+  await shot(page, testInfo, 'agenda-collega')
   await tap(page, 'Crea link')
   const link = await page.getByLabel('Link del calendario').inputValue()
   expect(link).toMatch(new RegExp(`^${baseURL}/api/ics/[\\w-]{43}$`))
-  await shot(page, testInfo, 'collega-link')
+  await shot(page, testInfo, 'agenda-collega-link')
   const calendarApp = await playwright.request.newContext()
   const res = await calendarApp.get(link)
   expect(res.status()).toBe(200)
@@ -90,7 +87,7 @@ test('create, change and delete events, and read them from a calendar app', asyn
   // A new link turns the old one off.
   await page.goto('/agenda/collega')
   await tap(page, 'Crea un nuovo link')
-  await shot(page, testInfo, 'collega-nuovo')
+  await shot(page, testInfo, 'agenda-collega-nuovo')
   await tap(page, 'Sì, crea un nuovo link')
   await expect(page.getByLabel('Link del calendario')).not.toHaveValue(link)
   expect((await calendarApp.get(link)).status()).toBe(404)
@@ -128,7 +125,7 @@ test('a full agenda', async ({ page, playwright, baseURL }, testInfo) => {
   await page.goto('/agenda')
   await expect(page.getByRole('listitem')).toHaveCount(4)
   await expect(page.getByRole('listitem').first()).toContainText('Tutti')
-  await shot(page, testInfo, 'piena')
+  await shot(page, testInfo, 'agenda-piena')
   await tap(page, 'Settimana dopo')
   await expect(page.getByText('Nessun impegno.')).toBeVisible()
   await page.goBack()
