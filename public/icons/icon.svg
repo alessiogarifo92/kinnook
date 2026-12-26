@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Three card folders and a sheet with a K. Everything fits the maskable safe zone (central 80% circle). -->
+  <rect width="512" height="512" fill="#33415C" />
+  <path fill="#A63D1F" d="M120 142a16 16 0 0 1 16-16h64a16 16 0 0 1 16 16v24h160a16 16 0 0 1 16 16v150H120z" />
+  <path fill="#0B6E69" d="M120 216h88v-28a16 16 0 0 1 16-16h64a16 16 0 0 1 16 16v28h88v120H120z" />
+  <path fill="#FFFDF8" d="M120 264h176v-24a16 16 0 0 1 16-16h64a16 16 0 0 1 16 16v130a16 16 0 0 1-16 16H136a16 16 0 0 1-16-16z" />
+  <path fill="none" stroke="#33415C" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" d="M222 286v76M282 286l-60 42M242 316l44 46" />
+</svg>

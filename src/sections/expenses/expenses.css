@@ -1,0 +1,49 @@
+/* Conti: rows with an amount at the right, own debts, and the fields of a custom split. */
+.debt {
+  margin-bottom: var(--space-3);
+}
+
+.expenses {
+  margin-top: var(--space-3);
+}
+
+.expenses small {
+  display: block;
+  font-size: var(--text-xs);
+}
+
+.expenses b {
+  flex: none;
+  font: 700 var(--text-s) / 1.2 var(--font-title);
+}
+
+/* Breaks before the amount when the name needs room. */
+.balance {
+  max-width: 50%;
+  font-size: var(--text-s);
+  text-align: right;
+}
+
+.sheet .total {
+  color: var(--section);
+  font: 800 var(--text-xl) / 1.25 var(--font-title);
+}
+
+.payer {
+  overflow-wrap: anywhere;
+}
+
+.settled {
+  margin-top: var(--space-4);
+}
+
+.shares {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  column-gap: var(--space-3);
+}
+
+.shares label {
+  overflow-wrap: anywhere;
+}

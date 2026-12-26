@@ -17,6 +17,8 @@ page never scrolls under the tab bar. Sub-pages keep their section color and add
 - Sizes: 15 / 17 / 19 / 20 / 30. Spacing: 4 / 8 / 12 / 16 / 24. Radius: 8 (checkbox), 12 (fields), 14 (button), 16 (tab, sheet).
 - Rows at least 58px; touch targets at least 44px.
 - Icons: 24px authored SVG, 2px stroke.
+- Rows that open another section (Oggi): that section's icon at the left and its link label at the right (15px, 700),
+  both in that section's color.
 
 ## Motion
 150ms and 220ms, `cubic-bezier(.2,.8,.2,1)`: item check-off, sheet open, section color crossfade.

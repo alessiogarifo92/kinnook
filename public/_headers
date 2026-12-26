@@ -1,0 +1,9 @@
+# Everything is revalidated on each load (a 304 when unchanged), so a deploy is visible at once.
+# Not `immutable` on /assets: during a rollout a missing file gets index.html with status 200, and an
+# immutable copy of that would break the app on that device for good.
+/*
+  Cache-Control: no-cache
+  Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=31536000

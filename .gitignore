@@ -4,3 +4,7 @@ dist/
 .dev.vars
 .env*
 coverage/
+.claude/worktrees/
+worker-configuration.d.ts
+test-results/
+playwright-report/

@@ -1,0 +1,50 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kinnook",
+  "main": "worker/main.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "assets": {
+    // Client-side routes (/agenda, /spesa, ...) get index.html; /api always reaches the Worker.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Workers Logs are on by default and record the address of every request; the one of a calendar feed holds its secret
+  // token. Errors are still logged. Read by both environments.
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
+  // Set with `wrangler secret put`; locally they come from .dev.vars (see .dev.vars.example).
+  "secrets": { "required": ["SETUP_SECRET", "RECOVERY_SECRET"] },
+  // The all-zero ids are placeholders: local development ignores them. Replace each one with the id
+  // printed by `wrangler d1 create <database_name>` once Cloudflare access is granted.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kinnook",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Private storage of the daily backups (docs/backup.md). Placeholder ids too: replace each one with the id printed by
+  // `wrangler kv namespace create BACKUPS` (add `--env preview` for the preview).
+  "kv_namespaces": [{ "binding": "BACKUPS", "id": "00000000000000000000000000000000" }],
+  // Every night at 02:17 UTC. The free plan allows 5 cron triggers per account; the two environments use one each.
+  "triggers": { "crons": ["17 2 * * *"] },
+  "env": {
+    // Hosted preview: its own Worker ("kinnook-preview") and its own database.
+    "preview": {
+      // Not inherited from the top level.
+      "secrets": { "required": ["SETUP_SECRET", "RECOVERY_SECRET"] },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "kinnook-preview",
+          "database_id": "00000000-0000-0000-0000-000000000001",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "kv_namespaces": [{ "binding": "BACKUPS", "id": "00000000000000000000000000000001" }],
+      // Would be inherited; written out so that the preview can be changed or turned off on its own.
+      "triggers": { "crons": ["17 2 * * *"] }
+    }
+  }
+}

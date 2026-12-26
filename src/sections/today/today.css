@@ -1,0 +1,19 @@
+/* Oggi: rows that lead to another section, named at the right, in the color of that section. */
+.reminders {
+  margin-top: var(--space-3);
+}
+
+.sheet .reminder small {
+  flex: none;
+  color: var(--section);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.sheet .reminder > svg {
+  color: var(--section);
+}
+
+.today-error {
+  margin-top: var(--space-4);
+}

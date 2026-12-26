@@ -1,0 +1,71 @@
+/* Design tokens: the values of DESIGN.md. Change them there first. */
+:root {
+  --color-today: #33415c;
+  --color-calendar: #0b6e69;
+  --color-shopping: #3f6b1f;
+  --color-expenses: #7a2e6e;
+  --color-recipes: #a63d1f;
+
+  --paper: #fffdf8;
+  --ink: #1c1c1c;
+  --divider: #d9d4c6;
+  --field-border: #b9b3a3;
+  --muted: #55524a;
+
+  --member-1: #b03a2e;
+  --member-2: #1d6b4f;
+  --member-3: #2456a6;
+  --member-4: #6b3fa0;
+  --member-5: #8a5a00;
+  --member-6: #222222;
+
+  --font-title: 'Gabarito', sans-serif;
+  --font-body: 'Atkinson Hyperlegible', sans-serif;
+  --text-xs: 15px;
+  --text-s: 17px;
+  --text-m: 19px;
+  --text-l: 20px;
+  --text-xl: 30px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  --radius-checkbox: 8px;
+  --radius-field: 12px;
+  --radius-button: 14px;
+  --radius-sheet: 16px;
+
+  --row: 58px;
+  --touch: 44px;
+
+  --fast: 150ms;
+  --slow: 220ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fast: 0ms;
+    --slow: 0ms;
+  }
+}
+
+/* --section is the color of the section being shown. */
+[data-section='today'] {
+  --section: var(--color-today);
+}
+[data-section='calendar'] {
+  --section: var(--color-calendar);
+}
+[data-section='shopping'] {
+  --section: var(--color-shopping);
+}
+[data-section='expenses'] {
+  --section: var(--color-expenses);
+}
+[data-section='recipes'] {
+  --section: var(--color-recipes);
+}
