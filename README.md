@@ -46,6 +46,8 @@ run them in two checkouts at once.
 - `worker/balances.ts`: who owes whom, computed at every read. `loadMemberBalance()` gives the balance of one member;
   `useBalances()`, `transfersOf()` and `debtText()` in `src/sections/expenses/expenses.ts` do the same for a screen.
   `src/sections/expenses/money.ts` reads, writes and splits amounts, in whole cents.
+- `worker/recipes.ts`, `src/sections/recipes/`: recipes, and their ingredients to the shopping list. `limits.ts` has the
+  limits that the app and the Worker share.
 - `src/app/useApi.ts`: reads an API path for a screen, once or regularly while the app is visible.
 - `src/lib/messages.ts`: the Italian text of every API error code.
 - `src/lib/api.ts`: the only way the app calls the API.

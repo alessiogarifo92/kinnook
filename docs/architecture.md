@@ -31,8 +31,8 @@ All tables except `families` carry `family_id`; ids are random strings; times ar
 JSON under `/api`, session cookie, family id always taken from the session, never from the request.
 Without a session: `POST /families` (setup secret), `POST /recovery` and `/recovery/link` (recovery secret), `POST /join/preview` (reads an
 invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (with `memberId`: a re-join link),
-`DELETE /members/:id`, `POST /logout`, `/items`, `/events` and `/expenses` (below), CRUD on
-`/recipes`, `GET /balances`, `POST /settlements`, `POST /recipes/:id/to-list`.
+`DELETE /members/:id`, `POST /logout`, `/items`, `/events`, `/expenses` and `/recipes` (below), `GET /balances`,
+`POST /settlements`.
 - Events: `GET /events?from=&to=` lists occurrences (62 days at most), `POST /events`, `PUT` and `DELETE /events/:id` for every
   occurrence, `GET`, `PUT` and `DELETE /events/:id/occurrences/:date` for one. Changing one cancels that day and adds a one-off event.
   Moving a daily or weekly series moves its cancelled days by as much; any other move, or a new rhythm, forgets them and the
@@ -56,6 +56,14 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   example because the other person has just recorded it, the answer is 409 `debt_changed`. It is stored as an expense of kind
   `settlement`, paid by `from`, with one share, of `to`; deleting it brings the debt back.
 
+## Recipes
+- `GET /recipes` lists `{id, title, servings}`. `POST /recipes` `{id, title, servings, steps, ingredients: [{name, qty}]}`,
+  `GET`, `PUT` and `DELETE /recipes/:id`. Only the title is required; at most 50 ingredients, as long as an item can be.
+  The phone makes the id, with the same rules as an expense.
+- `POST /recipes/:id/to-list` `{items: [{id, name, qty}]}` adds the chosen ingredients as the phone shows them, even if
+  somebody has changed the recipe in the meantime. The phone makes the ids and keeps them until the answer arrives, so
+  a double tap or another try adds nothing twice. Added again on purpose, the ingredients are new items.
+
 ## Shopping list sync
 - `GET /items`: not deleted, and not checked off for more than a day. `POST /items` `{id, name, qty, aisle, at}`,
   `PATCH /items/:id` `{done, at}`, `DELETE /items/:id`. `at` is when the user did it. Changes answer 204 also when they
@@ -70,7 +78,7 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   Deleting always wins, and a deleted id is never used again: undoing a deletion adds a new item.
 - Calls carry the family on screen in `X-Family-Id`, only as a guard: 409 `other_family` if the session has another one,
   as when another window joined it. The app then reads `GET /me` again and the section on screen starts over. Expenses and
-  settlements do the same when they are saved or deleted. The data always comes from the family of the session.
+  settlements do the same when they are saved or deleted, and so do recipes. The data always comes from the family of the session.
 - Only a 400 with a code of the Worker drops a change. After any other refusal the changes wait, and the list is still read.
 - Rows checked off or deleted more than 30 days ago are purged when something is added. A phone that repeats an addition
   later than that would bring the item back.

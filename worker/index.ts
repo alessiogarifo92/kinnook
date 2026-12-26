@@ -14,6 +14,7 @@ import { join } from './routes/join.ts'
 import { logout } from './routes/logout.ts'
 import { me } from './routes/me.ts'
 import { members } from './routes/members.ts'
+import { recipes } from './routes/recipes.ts'
 import { recovery } from './routes/recovery.ts'
 import { settlements } from './routes/settlements.ts'
 import { requireSameOrigin, requireSession } from './session.ts'
@@ -45,6 +46,7 @@ app.route('/calendar-link', calendarLink)
 app.route('/expenses', expenses)
 app.route('/balances', balances)
 app.route('/settlements', settlements)
+app.route('/recipes', recipes)
 
 // Every error is `{ "error": "<code>" }` with a matching status; the client reads it in src/lib/api.ts.
 app.notFound((c) => c.json({ error: 'not_found' }, 404))

@@ -26,13 +26,12 @@ it.each([
   ['/conti', 'Conti', 'expenses'],
   ['/ricette', 'Ricette', 'recipes'],
   ['/ricette/', 'Ricette', 'recipes'],
-  ['/ricette/abc', 'Ricette', 'recipes'],
 ])('%s opens %s', async (path, name, id) => {
   const { container } = await open(path)
   expect(title()).toBe(name)
   expect(currentTab()).toBe(name)
   expect(container.querySelector('.app')?.getAttribute('data-section')).toBe(id)
-  if (id === 'today' || id === 'recipes') expect(screen.getByText(/in arrivo/)).toBeTruthy()
+  if (id === 'today') expect(screen.getByText(/in arrivo/)).toBeTruthy()
 })
 
 it('changes section from the tab bar', async () => {

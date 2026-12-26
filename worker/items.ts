@@ -10,8 +10,8 @@ const DONE_SHOWN_DAYS = 1
  */
 const KEPT_DAYS = 30
 
-const MAX_NAME = 80
-const MAX_QTY = 30
+export const MAX_NAME = 80
+export const MAX_QTY = 30
 
 const iso = (ms: number) => new Date(ms).toISOString()
 
@@ -19,7 +19,7 @@ const iso = (ms: number) => new Date(ms).toISOString()
 export type NewItem = { id: string; name: string; qty: string | null; aisle: string | null }
 
 /** What an item can say, on one line. Longer than `max` or not a text: refused with `code`. */
-function readText(value: unknown, max: number, code: string) {
+export function readText(value: unknown, max: number, code: string) {
   if (value !== undefined && value !== null && typeof value !== 'string') throw apiError(400, code)
   const text = (value ?? '').trim().replace(/\s+/g, ' ')
   if (text.length > max) throw apiError(400, code)

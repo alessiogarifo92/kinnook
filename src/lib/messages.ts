@@ -25,6 +25,13 @@ const messages = new Map([
   ['invalid_expense_title', 'Scrivi che cosa avete pagato, al massimo 100 lettere.'],
   ['invalid_shares', 'Le parti di ciascuno devono fare il totale della spesa.'],
   ['expense_not_found', 'Questa spesa non c’è più.'],
+  ['invalid_recipe_title', 'Scrivi il nome della ricetta, al massimo 80 lettere.'],
+  ['invalid_servings', 'Scrivi per quante persone è, da 1 a 99.'],
+  ['invalid_ingredient', 'Scrivi il nome di ogni ingrediente, al massimo 80 lettere.'],
+  ['too_many_ingredients', 'Gli ingredienti possono essere al massimo 50.'],
+  ['invalid_steps', 'Accorcia “Come si fa”: al massimo 5000 lettere.'],
+  ['recipe_not_found', 'Questa ricetta non c’è più.'],
+  ['no_ingredients', 'Scegli almeno un ingrediente.'],
   ['debt_changed', 'Intanto il debito è cambiato. Controlla quanto manca adesso.'],
 ])
 

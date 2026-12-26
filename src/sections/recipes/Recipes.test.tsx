@@ -1,0 +1,293 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { App } from '../../app/App.tsx'
+import { failure, me, noContent, offline, stubApi } from '../../test/api.ts'
+
+type Routes = Parameters<typeof stubApi>[0]
+
+const norma = {
+  id: 'r1', title: 'Pasta alla Norma', servings: 4, steps: 'Friggi le melanzane.\nPrepara il sugo.',
+  ingredients: [{ name: 'Melanzane', qty: '2' }, { name: 'Ricotta salata', qty: '100 g' }, { name: 'Basilico', qty: null }],
+}
+const bare = { id: 'r2', title: 'Torta di mele', servings: null, steps: '', ingredients: [] }
+const ONE = 'GET /recipes/r1'
+const TO_LIST = 'POST /recipes/r1/to-list'
+
+const settled = () => vi.waitFor(() => expect(screen.queryByText('Un momento…')).toBeNull())
+
+async function open(path: string, routes: Routes = {}) {
+  const calls = stubApi({
+    'GET /me': me,
+    'GET /recipes': [bare, norma, { id: 'r3', title: 'Èclair', servings: 1 }].map(({ id, title, servings }) => ({ id, title, servings })),
+    'GET /items': [],
+    [ONE]: norma,
+    'GET /recipes/r2': bare,
+    ...routes,
+  })
+  window.history.replaceState(null, '', path)
+  render(<App />)
+  await settled()
+  return calls
+}
+const title = () => screen.getByRole('heading', { level: 1 }).textContent
+const headings = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+const rows = () => screen.queryAllByRole('listitem').map((row) => row.textContent)
+const tap = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+const value = (label: string) => screen.getByLabelText<HTMLInputElement | HTMLTextAreaElement>(label).value
+const names = () => screen.queryAllByLabelText<HTMLInputElement>(/^Ingrediente \d+$/).map((input) => input.value)
+const enter = (label: string) => fireEvent.keyDown(screen.getByLabelText(label), { key: 'Enter' })
+const focused = () => document.activeElement?.getAttribute('aria-label')
+const sent = (calls: Awaited<ReturnType<typeof open>>, route: string) => calls.filter((call) => call.route === route).map(({ body }) => body)
+const path = () => window.location.pathname
+const alert = async () => (await screen.findByRole('alert')).textContent
+
+describe('list', () => {
+  it('shows the recipes in alphabetical order, each leading to its page', async () => {
+    await open('/ricette')
+    expect(title()).toBe('Ricette')
+    expect(headings()).toEqual(['Di famiglia'])
+    expect(rows()).toEqual(['Èclair1 persona', 'Pasta alla Norma4 persone', 'Torta di mele'])
+    fireEvent.click(screen.getByRole('link', { name: /Norma/ }))
+    expect(path()).toBe('/ricette/r1')
+    await settled()
+    expect(title()).toBe('Pasta alla Norma')
+  })
+
+  it('says what to do when there is none', async () => {
+    await open('/ricette', { 'GET /recipes': [] })
+    expect(headings()).toEqual(['Nessuna ricetta'])
+    tap('Aggiungi ricetta')
+    expect(path()).toBe('/ricette/nuova')
+  })
+
+  it('can be asked again when it does not arrive', async () => {
+    let answer: () => Response | Promise<Response> = offline
+    await open('/ricette', { 'GET /recipes': () => answer() })
+    expect(await alert()).toContain('senza connessione')
+    answer = () => Response.json([norma])
+    tap('Riprova')
+    expect(await screen.findByRole('link', { name: /Norma/ })).toBeTruthy()
+  })
+})
+
+describe('recipe', () => {
+  it('shows ingredients and steps', async () => {
+    await open('/ricette/r1')
+    expect(headings()).toEqual(['Ingredienti per 4', 'Come si fa'])
+    expect(rows()).toEqual(['Melanzane2', 'Ricotta salata100 g', 'Basilico'])
+    expect(screen.getByText(/Prepara il sugo/).textContent).toBe(norma.steps)
+  })
+
+  it('without ingredients has nothing to add to the shopping list', async () => {
+    await open('/ricette/r2')
+    expect(headings()).toEqual([])
+    expect(screen.queryByRole('button', { name: 'Aggiungi alla spesa' })).toBeNull()
+    tap('Modifica')
+    expect(path()).toBe('/ricette/r2/modifica')
+  })
+
+  it('that is gone leads back to the list', async () => {
+    await open('/ricette/r1', { [ONE]: failure(404, 'recipe_not_found') })
+    expect(await alert()).toBe('Questa ricetta non c’è più.')
+    tap('Vai alle ricette')
+    expect(path()).toBe('/ricette')
+  })
+
+  it.each(['/ricette/r1/altro', '/ricette/r1/modifica/altro', '/ricette/r2/spesa'])('has no page %s', async (address) => {
+    await open(address)
+    expect(title()).toBe('Pagina non trovata')
+  })
+})
+
+describe('new recipe', () => {
+  it('is sent with its ingredients, without the empty rows', async () => {
+    const calls = await open('/ricette/nuova', { 'POST /recipes': noContent })
+    type('Nome', 'Frittata')
+    tap('4')
+    type('Ingrediente 1', 'Uova')
+    type('Quantità 1', '6')
+    tap('Aggiungi ingrediente')
+    tap('Aggiungi ingrediente')
+    type('Ingrediente 3', 'Sale')
+    type('Come si fa (facoltativo)', 'Sbatti le uova.\nCuoci.')
+    tap('Salva ricetta')
+    await vi.waitFor(() => expect(path()).toBe('/ricette'))
+    expect(sent(calls, 'POST /recipes')).toEqual([
+      {
+        id: expect.any(String), title: 'Frittata', servings: 4, steps: 'Sbatti le uova.\nCuoci.',
+        ingredients: [{ name: 'Uova', qty: '6' }, { name: 'Sale', qty: '' }],
+      },
+    ])
+  })
+
+  it('keeps its id when it is sent again', async () => {
+    let answer: () => Response | Promise<Response> = offline
+    const calls = await open('/ricette/nuova', { 'POST /recipes': () => answer() })
+    type('Nome', 'Frittata')
+    tap('Salva ricetta')
+    expect(await alert()).toContain('senza connessione')
+    expect(value('Nome')).toBe('Frittata')
+    answer = noContent
+    tap('Salva ricetta')
+    await vi.waitFor(() => expect(path()).toBe('/ricette'))
+    const [first, second] = sent(calls, 'POST /recipes')
+    expect(second).toEqual(first)
+  })
+
+  it('asks for how many people it is, if the member wants to say it', async () => {
+    const calls = await open('/ricette/nuova', { 'POST /recipes': failure(400, 'invalid_servings') })
+    const send = async (count: number) => {
+      tap('Salva ricetta')
+      await vi.waitFor(() => expect(sent(calls, 'POST /recipes')).toHaveLength(count))
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Salva ricetta' })).toBeTruthy())
+      return (sent(calls, 'POST /recipes').at(-1) as { servings: unknown }).servings
+    }
+    expect(await send(1)).toBeNull()
+    tap('Altro')
+    // Nothing that the server would take for "not said".
+    expect(await send(2)).toBe(0)
+    expect(await alert()).toBe('Scrivi per quante persone è, da 1 a 99.')
+    type('Quante persone', '2,5')
+    expect(await send(3)).toBe(0)
+    type('Quante persone', ' 12 ')
+    expect(await send(4)).toBe(12)
+    tap('6')
+    expect(await send(5)).toBe(6)
+    tap('6')
+    expect(await send(6)).toBeNull()
+  })
+
+  it('goes on to the next field with Enter, and to a new row after a quantity', async () => {
+    const calls = await open('/ricette/nuova', { 'POST /recipes': noContent })
+    type('Ingrediente 1', 'Uova')
+    enter('Ingrediente 1')
+    expect(focused()).toBe('Quantità 1')
+    enter('Quantità 1')
+    expect(focused()).toBe('Ingrediente 2')
+    type('Ingrediente 2', 'Sale')
+    // From a row in the middle, the new one comes right after it.
+    enter('Quantità 1')
+    expect(focused()).toBe('Ingrediente 2')
+    expect(names()).toEqual(['Uova', '', 'Sale'])
+    expect(sent(calls, 'POST /recipes')).toEqual([])
+  })
+
+  it('stops at fifty ingredients', async () => {
+    await open('/ricette/nuova')
+    for (let i = 1; i < 50; i++) tap('Aggiungi ingrediente')
+    expect(names()).toHaveLength(50)
+    expect(screen.queryByRole('button', { name: 'Aggiungi ingrediente' })).toBeNull()
+    enter('Quantità 50')
+    expect(names()).toHaveLength(50)
+  })
+})
+
+describe('changes', () => {
+  it('start from what is saved, and show the recipe again', async () => {
+    let saved: object = norma
+    const calls = await open('/ricette/r1/modifica', { [ONE]: () => Response.json(saved), 'PUT /recipes/r1': noContent })
+    expect([value('Nome'), value('Quantità 2'), value('Quantità 3'), value('Come si fa (facoltativo)')]).toEqual([norma.title, '100 g', '', norma.steps])
+    expect(screen.getByRole('button', { name: '4', pressed: true })).toBeTruthy()
+    tap('Togli ingrediente 2')
+    expect(names()).toEqual(['Melanzane', 'Basilico'])
+    type('Nome', 'Norma leggera')
+    saved = { ...norma, title: 'Norma leggera' }
+    tap('Salva ricetta')
+    await vi.waitFor(() => expect(title()).toBe('Norma leggera'))
+    expect(path()).toBe('/ricette/r1')
+    expect(sent(calls, 'PUT /recipes/r1')).toEqual([
+      { title: 'Norma leggera', servings: 4, steps: norma.steps, ingredients: [{ name: 'Melanzane', qty: '2' }, { name: 'Basilico', qty: '' }] },
+    ])
+  })
+
+  it('show a number of people that has no button', async () => {
+    await open('/ricette/r1/modifica', { [ONE]: { ...norma, servings: 5 } })
+    expect(value('Quante persone')).toBe('5')
+  })
+
+  it('delete the recipe only after asking', async () => {
+    const calls = await open('/ricette/r1', { 'DELETE /recipes/r1': noContent })
+    tap('Elimina')
+    expect(headings()).toEqual(['Eliminare “Pasta alla Norma”?'])
+    expect(sent(calls, 'DELETE /recipes/r1')).toEqual([])
+    tap('Sì, elimina')
+    await vi.waitFor(() => expect(path()).toBe('/ricette'))
+    expect(sent(calls, 'DELETE /recipes/r1')).toHaveLength(1)
+  })
+})
+
+describe('add to the shopping list', () => {
+  type Sent = { items: { id: string; name: string; qty: string | null }[] }
+  const box = (name: RegExp) => screen.getByRole<HTMLInputElement>('checkbox', { name })
+  const checked = () => screen.getAllByRole<HTMLInputElement>('checkbox').map((input) => input.checked)
+
+  it('sends every ingredient once, and says so', async () => {
+    const calls = await open('/ricette/r1', { [TO_LIST]: noContent })
+    tap('Aggiungi alla spesa')
+    expect(path()).toBe('/ricette/r1/spesa')
+    expect(checked()).toEqual([true, true, true])
+    const button = screen.getByRole('button', { name: 'Aggiungi 3 ingredienti' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect((await screen.findByRole('status')).textContent).toBe('3 ingredienti aggiunti alla spesa')
+    const bodies = sent(calls, TO_LIST) as Sent[]
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]!.items.map(({ name, qty }) => ({ name, qty }))).toEqual(norma.ingredients)
+    expect(new Set(bodies[0]!.items.map(({ id }) => id)).size).toBe(3)
+    // What a third tap would do.
+    tap('Vai alla spesa')
+    expect(path()).toBe('/spesa')
+  })
+
+  it('sends only the chosen ones', async () => {
+    const calls = await open('/ricette/r1/spesa', { [TO_LIST]: noContent })
+    tap('Nessuno')
+    expect(checked()).toEqual([false, false, false])
+    fireEvent.click(box(/Ricotta/))
+    tap('Aggiungi 1 ingrediente')
+    expect((await screen.findByRole('status')).textContent).toBe('1 ingrediente aggiunto alla spesa')
+    expect((sent(calls, TO_LIST) as Sent[])[0]!.items).toEqual([{ id: expect.any(String), name: 'Ricotta salata', qty: '100 g' }])
+    tap('Torna alla ricetta')
+    expect(path()).toBe('/ricette/r1')
+    // Another time, on purpose: new ids, all chosen again.
+    tap('Aggiungi alla spesa')
+    expect(checked()).toEqual([true, true, true])
+    tap('Aggiungi 3 ingredienti')
+    await screen.findByRole('status')
+    const [first, second] = sent(calls, TO_LIST) as Sent[]
+    expect(second!.items.map(({ id }) => id)).not.toContain(first!.items[0]!.id)
+  })
+
+  it('chooses all or none', async () => {
+    await open('/ricette/r1/spesa')
+    const choice = (name: string) => within(screen.getByRole('group')).getByRole('button', { name }).getAttribute('aria-pressed')
+    expect([choice('Tutti'), choice('Nessuno')]).toEqual(['true', 'false'])
+    fireEvent.click(box(/Basilico/))
+    expect([choice('Tutti'), choice('Nessuno')]).toEqual(['false', 'false'])
+    tap('Tutti')
+    expect(checked()).toEqual([true, true, true])
+  })
+
+  it('asks for at least one', async () => {
+    await open('/ricette/r1/spesa', { [TO_LIST]: failure(400, 'no_ingredients') })
+    tap('Nessuno')
+    tap('Aggiungi alla spesa')
+    expect(await alert()).toBe('Scegli almeno un ingrediente.')
+  })
+
+  it('keeps the ids when it tries again, so that nothing is added twice', async () => {
+    let answer: () => Response | Promise<Response> = offline
+    const calls = await open('/ricette/r1/spesa', { [TO_LIST]: () => answer() })
+    fireEvent.click(box(/Ricotta/))
+    tap('Aggiungi 2 ingredienti')
+    expect(await alert()).toContain('senza connessione')
+    expect(screen.queryByText(/aggiunti/)).toBeNull()
+    answer = noContent
+    fireEvent.click(box(/Ricotta/))
+    tap('Aggiungi 3 ingredienti')
+    await screen.findByRole('status')
+    const [first, second] = sent(calls, TO_LIST) as Sent[]
+    expect(second!.items).toEqual([first!.items[0], { id: expect.any(String), name: 'Ricotta salata', qty: '100 g' }, first!.items[1]])
+  })
+})
