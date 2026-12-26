@@ -4,16 +4,32 @@ import { Frame, PrimaryButton, SecondaryButton } from '../../app/Frame.tsx'
 import { navigate } from '../../app/router.tsx'
 import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
-import { api } from '../../lib/api.ts'
+import { api, ApiError } from '../../lib/api.ts'
+import { TIMEOUT_MS } from '../shopping/store.ts'
 import { ingredientsText, recipePath, type Recipe } from './recipes.ts'
+
+type Selection = { items: { id: string; name: string; qty: string | null }[]; leftOut: string[] }
+
+/**
+ * What was sent and has no answer yet, by family and recipe. It may be in the list already, so the next try must have the
+ * same ids: they stay here also when the page is left, until an answer arrives.
+ */
+const unanswered = new Map<string, Selection>()
+
+/** An answer that says no: nothing was added. */
+const isRefusal = (error: unknown) => error instanceof ApiError && error.status >= 400 && error.status < 500
 
 /** Adds the ingredients of a recipe to the shopping list: all of them, unless some are left out. */
 export function ToList({ recipe }: { recipe: Recipe }) {
   const { family } = useMe()
   const { busy, error, run } = useAction()
+  const key = `${family.id} ${recipe.id}`
   // One id for every try, so that ingredients whose answer was lost are not added twice.
-  const [items] = useState(() => recipe.ingredients.map(({ name, qty }) => ({ id: crypto.randomUUID(), name, qty })))
-  const [leftOut, setLeftOut] = useState<string[]>([])
+  const [{ items, leftOut }, setSelection] = useState<Selection>(
+    () => unanswered.get(key) ?? { items: recipe.ingredients.map(({ name, qty }) => ({ id: crypto.randomUUID(), name, qty })), leftOut: [] },
+  )
+  /** Whether they may be in the list already: then the choice cannot change until an answer arrives. */
+  const [uncertain, setUncertain] = useState(() => unanswered.has(key))
   /** How many went to the list, once they did. */
   const [added, setAdded] = useState<number | null>(null)
 
@@ -33,10 +49,21 @@ export function ToList({ recipe }: { recipe: Recipe }) {
   }
 
   const chosen = items.filter(({ id }) => !leftOut.includes(id))
-  const toggle = (id: string) => setLeftOut((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]))
+  const leaveOut = (ids: string[]) => setSelection({ items, leftOut: ids })
+  const toggle = (id: string) => leaveOut(leftOut.includes(id) ? leftOut.filter((other) => other !== id) : [...leftOut, id])
   const add = () =>
     void run(async () => {
-      await api(`/recipes/${recipe.id}/to-list`, { method: 'POST', body: { items: chosen }, family: family.id })
+      unanswered.set(key, { items, leftOut })
+      try {
+        const signal = AbortSignal.timeout(TIMEOUT_MS)
+        await api(`/recipes/${recipe.id}/to-list`, { method: 'POST', body: { items: chosen }, family: family.id, signal })
+      } catch (e) {
+        // A refusal says nothing about the tries before it.
+        if (isRefusal(e) && !uncertain) unanswered.delete(key)
+        else setUncertain(true)
+        throw e
+      }
+      unanswered.delete(key)
       setAdded(chosen.length)
     })
 
@@ -52,20 +79,26 @@ export function ToList({ recipe }: { recipe: Recipe }) {
       }
     >
       <h2>Che cosa manca?</h2>
-      <p>Togli la spunta a quello che hai già in casa.</p>
-      <Choices label="Ingredienti">
-        <Choice selected={chosen.length === items.length} onSelect={() => setLeftOut([])}>
-          Tutti
-        </Choice>
-        <Choice selected={chosen.length === 0} onSelect={() => setLeftOut(items.map(({ id }) => id))}>
-          Nessuno
-        </Choice>
-      </Choices>
+      {uncertain ? (
+        <p>Forse sono già nella spesa: la risposta non è arrivata. Riprova: quello che c’è già non si aggiunge due volte.</p>
+      ) : (
+        <>
+          <p>Togli la spunta a quello che hai già in casa.</p>
+          <Choices label="Ingredienti">
+            <Choice selected={chosen.length === items.length} onSelect={() => leaveOut([])}>
+              Tutti
+            </Choice>
+            <Choice selected={chosen.length === 0} onSelect={() => leaveOut(items.map(({ id }) => id))}>
+              Nessuno
+            </Choice>
+          </Choices>
+        </>
+      )}
       <ul className="rows recipe-rows">
         {items.map(({ id, name, qty }) => (
           <li key={id}>
             <label className="check">
-              <input type="checkbox" checked={!leftOut.includes(id)} onChange={() => toggle(id)} />
+              <input type="checkbox" checked={!leftOut.includes(id)} disabled={busy || uncertain} onChange={() => toggle(id)} />
               <span className="row-label">{name}</span>
               {qty && <small>{qty}</small>}
             </label>

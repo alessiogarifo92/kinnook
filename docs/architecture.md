@@ -5,7 +5,8 @@
 - Access without email: the creator makes a family; members join with a single-use, expiring invite link;
   a long-lived httpOnly session cookie per device. Any member can create a new link to re-add a device.
   Every query is scoped by family id on the server.
-- Sync: polling while the app is visible (a few seconds on the shopping list). No Durable Objects in the MVP.
+- Sync: polling while the app is visible (a few seconds on the shopping list, never for expenses and balances).
+  No Durable Objects in the MVP.
 - Calendar export: read-only ICS feed on a secret, revocable URL.
 - Money: integer cents. Who-owes-whom is computed from expenses, never stored.
 - No push notifications in the MVP.
@@ -19,11 +20,11 @@ All tables except `families` carry `family_id`; ids are random strings; times ar
 - sessions(token_hash, member_id, family_id, last_seen_at, expires_at, lineage, inviters)
 - invites(token_hash, family_id, member_id NULL, created_by NULL, creator_lineage, creator_inviters, expires_at, used_at)
 - items(id, family_id, name, qty, aisle, added_by, done_at, deleted_at, updated_at)
-- events(id, family_id, title, start, end, all_day, repeat NULL|daily|weekly|monthly|yearly, repeat_until, place)
+- events(id, family_id, title, start, end, all_day, repeat NULL|daily|weekly|monthly|yearly, repeat_until, place, version, last_save)
 - event_members(family_id, event_id, member_id)
-- expenses(id, family_id, title, amount_cents, category, paid_by, date, kind expense|settlement, deleted_at)
+- expenses(id, family_id, title, amount_cents, category, paid_by, date, kind expense|settlement, deleted_at, version, last_save)
 - expense_shares(family_id, expense_id, member_id, cents)  -- sum equals amount_cents
-- recipes(id, family_id, title, servings, steps, created_by, deleted_at)
+- recipes(id, family_id, title, servings, steps, created_by, deleted_at, version, last_save)
 - ingredients(family_id, recipe_id, position, name, qty)
 - rate_limits(key_hash, attempts, window_ends_at)  -- no family: HMAC of bucket and client (IPv4 address or IPv6 /64)
 
@@ -33,7 +34,7 @@ Without a session: `POST /families` (setup secret), `POST /recovery` and `/recov
 invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (with `memberId`: a re-join link),
 `DELETE /members/:id`, `POST /logout`, `/items`, `/events`, `/expenses` and `/recipes` (below), `GET /balances`,
 `POST /settlements`.
-- Events: `GET /events?from=&to=` lists occurrences (62 days at most), `POST /events`, `PUT` and `DELETE /events/:id` for every
+- Events: `GET /events?from=&to=` lists occurrences (62 days at most), `POST /events`, `GET`, `PUT` and `DELETE /events/:id` for every
   occurrence, `GET`, `PUT` and `DELETE /events/:id/occurrences/:date` for one. Changing one cancels that day and adds a one-off event.
   Moving a daily or weekly series moves its cancelled days by as much; any other move, or a new rhythm, forgets them and the
   form says so. The list finds one-off events by date and series apart, so its cost does not grow with the past.
@@ -43,6 +44,19 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   they stay in Kinnook. The free plan gives a request 10 ms of CPU: one `Intl` formatter per feed, no work per character
   on short lines.
 
+## Changes by two people
+- Events, expenses and recipes have a `version`, which their `GET` gives and which grows at every change. `PUT` takes the
+  `version` the form was opened on and a `saveId`, one for each opened form. If somebody else has changed the row since, the
+  answer is 409 `event_changed`, `expense_changed` or `recipe_changed` and nothing is saved. The same `saveId` is accepted
+  again, also with a correction: the answer to the first try may have been lost. Without the two fields: 400 `invalid_version`.
+- `POST` of an expense or a recipe with an id already there saves it again only while nobody has changed it with a `PUT`; then
+  it is 409 `expense_already_saved` or `recipe_already_saved`.
+- The app reads again what it changes when the form opens. After a 409 the form says that the change was not saved and starts
+  again from what is saved now; if that cannot be read, what was typed stays (`src/app/useChange.ts`).
+- `PUT` of one occurrence takes the `version` of its series. Changing or cancelling one does not give the series a new version,
+  so two people can change two days. The same day changed by both is a 404 for the second.
+- Deleting something that is not there is a 404, which the app takes as done: an earlier answer may have been lost.
+
 ## Expenses
 - `GET /expenses?before=<id>`: 30 at a time from the latest, settlements included; `next` is the `before` of the older ones.
   `POST /expenses` `{id, title, amountCents, category, paidBy, date, shares: [{memberId, cents}]}`, `GET`, `PUT` and
@@ -50,19 +64,25 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   the cents left over go one each to the first members, in order of arrival.
 - The phone makes the id: sending an expense again saves the same one, and a deleted id is never used again.
 - Removed members can only be in expenses they were already in. They are in the balances until they reach zero.
+- An amount like "0.500" is refused by the form: the dot is that of the thousands before three digits, the comma of the cents.
 - `GET /balances`: `{balances: [{memberId, cents}], transfers: [{from, to, cents}]}`. A positive balance is money to receive;
   the transfers settle everything. They follow the order of arrival, so making one leaves the others as they are.
+  It goes once through all the expenses of the family (`rows_read` is about six for each expense between two people), so it is
+  not polled: the app reads balances and expenses when a screen opens and when it comes back to the front.
 - `POST /settlements` `{id, from, to, cents, date}` records one of those transfers, whole. If it is no longer suggested, for
   example because the other person has just recorded it, the answer is 409 `debt_changed`. It is stored as an expense of kind
   `settlement`, paid by `from`, with one share, of `to`; deleting it brings the debt back.
 
 ## Recipes
 - `GET /recipes` lists `{id, title, servings}`. `POST /recipes` `{id, title, servings, steps, ingredients: [{name, qty}]}`,
-  `GET`, `PUT` and `DELETE /recipes/:id`. Only the title is required; at most 50 ingredients, as long as an item can be.
+  `GET`, `PUT` and `DELETE /recipes/:id`. `servings` can be missing or null; `steps` and `ingredients` must be there, but can
+  be empty; at most 50 ingredients, as long as an item can be.
   The phone makes the id, with the same rules as an expense.
 - `POST /recipes/:id/to-list` `{items: [{id, name, qty}]}` adds the chosen ingredients as the phone shows them, even if
   somebody has changed the recipe in the meantime. The phone makes the ids and keeps them until the answer arrives, so
-  a double tap or another try adds nothing twice. Added again on purpose, the ingredients are new items.
+  a double tap or another try adds nothing twice. Without an answer after 10 seconds they may be in the list or not: the app
+  keeps ids and choice, also if the page is left but not if it is closed, and only lets the member try again. Added again on
+  purpose, the ingredients are new items.
 
 ## Shopping list sync
 - `GET /items`: not deleted, and not checked off for more than a day. `POST /items` `{id, name, qty, aisle, at}`,
@@ -77,8 +97,9 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   change sent again after a lost answer counts as made at that later moment, and can win over one made in between.
   Deleting always wins, and a deleted id is never used again: undoing a deletion adds a new item.
 - Calls carry the family on screen in `X-Family-Id`, only as a guard: 409 `other_family` if the session has another one,
-  as when another window joined it. The app then reads `GET /me` again and the section on screen starts over. Expenses and
-  settlements do the same when they are saved or deleted, and so do recipes. The data always comes from the family of the session.
+  as when another window joined it. The app then reads `GET /me` again and the section on screen starts over. Expenses,
+  settlements and balances do the same when they are read, saved or deleted; recipes, events and the calendar link when they
+  are saved or deleted. The data always comes from the family of the session.
 - Only a 400 with a code of the Worker drops a change. After any other refusal the changes wait, and the list is still read.
 - Rows checked off or deleted more than 30 days ago are purged when something is added. A phone that repeats an addition
   later than that would bring the item back.

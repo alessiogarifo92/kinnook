@@ -5,11 +5,12 @@ export type Share = { memberId: string; cents: number }
 
 /**
  * The cents in an amount typed in Italian: "12,50", "12", "1.234,50". A dot before one or two last digits is a decimal
- * one, for keyboards without the comma. Null if it is anything else.
+ * one, for keyboards without the comma. Before three it is the one of the thousands, unless the number starts with a zero:
+ * nobody writes 500 as "0.500". Null if it is anything else.
  */
 export function parseCents(text: string): number | null {
   const amount = text.replace(/^\s*€?\s*|\s*€?\s*$/g, '')
-  const match = /^(\d+|\d{1,3}(?:\.\d{3})+)?(?:,(\d{0,2}))?$/.exec(amount) ?? /^(\d+)?\.(\d{1,2})$/.exec(amount)
+  const match = /^(\d+|[1-9]\d{0,2}(?:\.\d{3})+)?(?:,(\d{0,2}))?$/.exec(amount) ?? /^(\d+)?\.(\d{1,2})$/.exec(amount)
   if (!match || !/\d/.test(amount)) return null
   const [, euros = '0', cents = ''] = match
   return Number(euros.replaceAll('.', '') + cents.padEnd(2, '0'))

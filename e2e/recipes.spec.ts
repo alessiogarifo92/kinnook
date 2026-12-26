@@ -102,7 +102,7 @@ test('add all the ingredients, or some, to the shopping list', async ({ page }, 
   problems.expectNone()
 })
 
-test('ingredients whose answer was lost are not added twice', async ({ page }) => {
+test('ingredients whose answer was lost are not added twice', async ({ page }, testInfo) => {
   await signIn(page)
   await page.goto(`/ricette/${await addRecipe(page)}/spesa`)
   let lost = false
@@ -116,6 +116,12 @@ test('ingredients whose answer was lost are not added twice', async ({ page }) =
   await tap(page, 'Aggiungi 4 ingredienti')
   await expect(page.getByRole('alert')).toContainText('Sei senza connessione')
   await expect.poll(() => items(page)).toHaveLength(4)
+  await expect(page.getByRole('checkbox', { name: /Basilico/ })).toBeDisabled()
+  await shot(page, testInfo, 'ricette-senza-risposta')
+  // Another section and back, without loading the app again.
+  await page.getByRole('link', { name: 'Spesa' }).tap()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Basilico' })).toHaveCount(1)
+  await page.goBack()
   await tap(page, 'Aggiungi 4 ingredienti')
   await expect(page.getByRole('status')).toHaveText('4 ingredienti aggiunti alla spesa')
   expect(await items(page)).toHaveLength(4)

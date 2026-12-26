@@ -13,7 +13,8 @@ export function Recipes({ segments }: { segments: string[] }) {
 
   if (first === undefined) return <List />
   if (first === 'nuova' && page === undefined) return <NewRecipe />
-  if (rest.length === 0) return <RecipePage key={first} id={first} page={page} />
+  // The form has its own key, so that the recipe is read again when it opens, and once it is saved.
+  if (rest.length === 0) return <RecipePage key={`${first} ${page === 'modifica'}`} id={first} page={page} />
   return <NotFound />
 }
 

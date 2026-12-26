@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api.ts'
 
+type Options = {
+  /** Reads again this often while the app is visible, and also as `whenBack`. */
+  everyMs?: number
+  /** Reads again when the app or the connection comes back. */
+  whenBack?: boolean
+  /** Id of the family on screen, for the routes that check it (src/lib/api.ts). */
+  family?: string
+}
+
 type Answer<T> = { key: string; data?: T; error?: unknown }
 
 /**
  * Reads an API path for a screen. Neither `data` nor `error` is there while the first answer is on its way; `reload`
- * starts over. With `everyMs` it keeps reading while the app is visible, and at once when the app or the connection
- * comes back; if that fails, what was read before stays.
+ * starts over. When it reads again by itself and that fails, what was read before stays.
  */
-export function useApi<T>(path: string, { everyMs }: { everyMs?: number } = {}) {
+export function useApi<T>(path: string, { everyMs, whenBack = everyMs !== undefined, family }: Options = {}) {
   const [attempt, setAttempt] = useState(0)
   const [answer, setAnswer] = useState<Answer<T> | null>(null)
   const key = `${attempt} ${path}`
@@ -18,7 +26,7 @@ export function useApi<T>(path: string, { everyMs }: { everyMs?: number } = {}) 
     let latest = 0
     async function load() {
       const started = ++latest
-      const next: Answer<T> = await api<T>(path).then(
+      const next: Answer<T> = await api<T>(path, family === undefined ? {} : { family }).then(
         (data) => ({ key, data }),
         (error: unknown) => ({ key, error }),
       )
@@ -28,7 +36,7 @@ export function useApi<T>(path: string, { everyMs }: { everyMs?: number } = {}) 
     void load()
     const whenVisible = () => document.visibilityState === 'visible' && void load()
     const timer = everyMs === undefined ? undefined : setInterval(whenVisible, everyMs)
-    if (everyMs !== undefined) {
+    if (whenBack) {
       document.addEventListener('visibilitychange', whenVisible)
       window.addEventListener('online', whenVisible)
     }
@@ -38,7 +46,7 @@ export function useApi<T>(path: string, { everyMs }: { everyMs?: number } = {}) 
       document.removeEventListener('visibilitychange', whenVisible)
       window.removeEventListener('online', whenVisible)
     }
-  }, [path, key, everyMs])
+  }, [path, key, everyMs, whenBack, family])
 
   const reload = useCallback(() => setAttempt((n) => n + 1), [])
   // An answer for another path is not shown, not even for a moment.

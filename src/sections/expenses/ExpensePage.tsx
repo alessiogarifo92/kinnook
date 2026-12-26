@@ -5,7 +5,8 @@ import { navigate } from '../../app/router.tsx'
 import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
 import { useApi } from '../../app/useApi.ts'
-import { api } from '../../lib/api.ts'
+import { useChange } from '../../app/useChange.ts'
+import { apiDelete } from '../../lib/api.ts'
 import { longDate, today } from '../../lib/dates.ts'
 import { CATEGORIES } from './categories.ts'
 import { ExpenseForm } from './ExpenseForm.tsx'
@@ -15,7 +16,8 @@ import { Waiting } from './Waiting.tsx'
 
 /** An expense or a settlement. Sub-pages: `/modifica`, for expenses only, and `/elimina`. */
 export function ExpensePage({ id, page }: { id: string; page: string | undefined }) {
-  const { data: expense, error, reload } = useApi<Expense>(`/expenses/${id}`)
+  const { family } = useMe()
+  const { data: expense, error, reload } = useApi<Expense>(`/expenses/${id}`, { family: family.id })
   if (!expense) return <Waiting title="Spesa" back="/conti" error={error} reload={reload} />
 
   const isExpense = expense.kind === 'expense'
@@ -75,15 +77,17 @@ function Payment({ expense }: Props) {
   )
 }
 
-function Change({ expense }: Props) {
-  const { family } = useMe()
+function Change({ expense: opened }: Props) {
+  const { current: expense, warning, save } = useChange(opened, `/expenses/${opened.id}`)
   return (
     <ExpenseForm
+      key={expense.version}
+      warning={warning}
       title="Modifica spesa"
       back={expensePath(expense.id)}
       initial={{ ...expense, category: expense.category ?? 'other' }}
       onSave={async (body) => {
-        await api(`/expenses/${expense.id}`, { method: 'PUT', body, family: family.id })
+        await save(body)
         navigate('/conti', { replace: true })
       }}
     />
@@ -96,7 +100,7 @@ function Delete({ expense }: Props) {
   const isExpense = expense.kind === 'expense'
   const remove = () =>
     void run(async () => {
-      await api(`/expenses/${expense.id}`, { method: 'DELETE', family: family.id })
+      await apiDelete(`/expenses/${expense.id}`, family.id)
       navigate('/conti', { replace: true })
     })
 

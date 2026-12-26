@@ -74,3 +74,13 @@ export async function api<T>(path: string, { method = 'GET', body, signal, famil
   }
   return data as T
 }
+
+/** Deletes something. Not finding it counts as done: the answer to an earlier try was lost, or somebody else did it. */
+export async function apiDelete(path: string, family: string) {
+  try {
+    await api(path, { method: 'DELETE', family })
+  } catch (e) {
+    // Not `not_found`, which is about the address.
+    if (!(e instanceof ApiError && e.status === 404 && e.code.endsWith('_not_found'))) throw e
+  }
+}

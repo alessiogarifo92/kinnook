@@ -20,6 +20,7 @@ const occurrences = [
 ]
 const series = {
   id: 'e2', title: 'Nuoto', date: '2026-12-07', time: '17:00', repeat: 'weekly', repeatUntil: '2027-03-01', memberIds: ['m2', 'm3'],
+  version: 3,
 }
 const single = { ...series, id: 'e1', title: 'Dentista', date: '2026-12-26', time: '12:45', repeat: null, repeatUntil: null, memberIds: ['m2'] }
 const ON_SERIES = 'GET /events/e2/occurrences/2026-12-28'
@@ -42,6 +43,10 @@ const pressed = (group: string) =>
   within(screen.getByRole('group', { name: group })).getAllByRole('button', { pressed: true }).map((b) => b.textContent)
 const sent = (calls: Awaited<ReturnType<typeof open>>, method: string) => calls.filter(({ route }) => route.startsWith(method))
 const path = () => window.location.pathname
+const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value
+/** Every page of a change reads the event again. */
+const settled = () => vi.waitFor(() => expect(screen.queryByText('Un momento…')).toBeNull())
+const saveId = expect.stringMatching(/^[\w-]{36}$/)
 
 describe('day list', () => {
   it('shows the chosen day and the days after it that have events, with who they are for', async () => {
@@ -243,6 +248,7 @@ describe('event page', () => {
   it('changes a single event without asking which one', async () => {
     const calls = await open('/agenda/evento/e1/2026-12-26', { 'PUT /events/e1': noContent })
     tap('Modifica')
+    await settled()
     expect(title()).toBe('Modifica evento')
     expect(pressed('Quando')).toEqual(['Oggi'])
     type('Cosa', 'Oculista')
@@ -252,7 +258,7 @@ describe('event page', () => {
     expect(sent(calls, 'PUT')).toEqual([
       {
         route: 'PUT /events/e1',
-        body: { title: 'Oculista', date: '2026-12-27', time: '12:45', repeat: null, repeatUntil: null, memberIds: ['m2'] },
+        body: { title: 'Oculista', date: '2026-12-27', time: '12:45', repeat: null, repeatUntil: null, memberIds: ['m2'], version: 3, saveId },
       },
     ])
   })
@@ -260,7 +266,9 @@ describe('event page', () => {
   it('changes only one occurrence, which then does not repeat', async () => {
     const calls = await open('/agenda/evento/e2/2026-12-28', { 'PUT /events/e2/occurrences/2026-12-28': { id: 'e9' } })
     tap('Modifica')
+    await settled()
     tap('Solo lunedì 28 dicembre')
+    await settled()
     expect(screen.queryByRole('group', { name: 'Si ripete' })).toBeNull()
     expect(screen.getByLabelText<HTMLInputElement>('Giorno').value).toBe('2026-12-28')
     type('Ora', '18:30')
@@ -270,7 +278,7 @@ describe('event page', () => {
     expect(sent(calls, 'PUT')).toEqual([
       {
         route: 'PUT /events/e2/occurrences/2026-12-28',
-        body: { title: 'Nuoto', date: '2026-12-28', time: '18:30', repeat: null, repeatUntil: null, memberIds: ['m2'] },
+        body: { title: 'Nuoto', date: '2026-12-28', time: '18:30', repeat: null, repeatUntil: null, memberIds: ['m2'], version: 3, saveId },
       },
     ])
   })
@@ -278,7 +286,9 @@ describe('event page', () => {
   it('changes every occurrence, from the first day of the series', async () => {
     const calls = await open('/agenda/evento/e2/2026-12-28', { 'PUT /events/e2': noContent })
     tap('Modifica')
+    await settled()
     tap('Tutte le volte')
+    await settled()
     expect(screen.getByLabelText<HTMLInputElement>('Primo giorno').value).toBe('2026-12-07')
     expect(pressed('Si ripete')).toEqual(['Ogni settimana'])
     type('Cosa', 'Corsa')
@@ -286,7 +296,7 @@ describe('event page', () => {
     // Back to the day it was opened from: the first one may be months ago.
     await vi.waitFor(() => expect(path()).toBe('/agenda/2026-12-28'))
     expect(sent(calls, 'PUT')).toEqual([
-      { route: 'PUT /events/e2', body: { ...series, id: undefined, title: 'Corsa', memberIds: ['m2'] } },
+      { route: 'PUT /events/e2', body: { ...series, id: undefined, title: 'Corsa', memberIds: ['m2'], saveId } },
     ])
   })
 
@@ -335,6 +345,89 @@ describe('event page', () => {
       tap('Domani')
       expect(warning()).toBeNull()
     })
+  })
+
+  it('opens the form on the event as it is now', async () => {
+    let saved: object = series
+    await open('/agenda/evento/e2/2026-12-28', { [ON_SERIES]: () => Response.json(saved) })
+    tap('Modifica')
+    await settled()
+    saved = { ...series, title: 'Tennis', version: 4 }
+    tap('Tutte le volte')
+    await settled()
+    expect(value('Cosa')).toBe('Tennis')
+  })
+
+  it.each([
+    ['e1/2026-12-26/modifica', 'PUT /events/e1', 'GET /events/e1', single],
+    ['e2/2026-12-28/modifica/tutte', 'PUT /events/e2', 'GET /events/e2', series],
+    ['e2/2026-12-28/modifica/questa', 'PUT /events/e2/occurrences/2026-12-28', ON_SERIES, series],
+  ])('%s says that somebody else changed it, and starts again from there', async (address, put, get, event) => {
+    let saved: object = event
+    let answer: () => Response = failure(409, 'event_changed')
+    const calls = await open(`/agenda/evento/${address}`, { [get]: () => Response.json(saved), [put]: () => answer() })
+    type('Cosa', 'Corsa')
+    saved = { ...event, title: 'Tennis', version: 4 }
+    tap('Salva evento')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/qualcuno ha cambiato questo evento.*non è stata salvata/)
+    expect(value('Cosa')).toBe('Tennis')
+    answer = noContent
+    tap('Salva evento')
+    await vi.waitFor(() => expect(path()).toMatch(/^\/agenda\/2026-12-2[68]$/))
+    expect(sent(calls, 'PUT').map(({ body }) => body)).toMatchObject([{ title: 'Corsa', version: 3 }, { title: 'Tennis', version: 4 }])
+  })
+
+  it('goes on from the new day when somebody else moved the event', async () => {
+    let answer: () => Response = failure(409, 'event_changed')
+    await open('/agenda/evento/e1/2026-12-26/modifica', {
+      'GET /events/e1': { ...single, date: '2026-12-30', version: 4 }, 'PUT /events/e1': () => answer(),
+    })
+    tap('Salva evento')
+    await screen.findByRole('alert')
+    expect(value('Giorno')).toBe('2026-12-30')
+    expect(screen.getByRole('link', { name: 'Indietro' }).getAttribute('href')).toBe('/agenda/evento/e1/2026-12-30')
+    answer = noContent
+    tap('Salva evento')
+    await vi.waitFor(() => expect(path()).toBe('/agenda/2026-12-30'))
+  })
+
+  it('changes the whole event when the series has become a single one', async () => {
+    let saved: object = series
+    let answer: () => Response = failure(409, 'event_changed')
+    const calls = await open('/agenda/evento/e2/2026-12-28/modifica/questa', {
+      [ON_SERIES]: () => Response.json(saved), 'PUT /events/e2/occurrences/2026-12-28': () => answer(), 'PUT /events/e2': noContent,
+    })
+    saved = { ...series, date: '2026-12-28', repeat: null, repeatUntil: null, version: 4 }
+    tap('Salva evento')
+    await screen.findByRole('alert')
+    answer = noContent
+    tap('Salva evento')
+    await vi.waitFor(() => expect(path()).toBe('/agenda/2026-12-28'))
+    expect(sent(calls, 'PUT').map(({ route }) => route)).toEqual(['PUT /events/e2/occurrences/2026-12-28', 'PUT /events/e2'])
+  })
+
+  it.each([
+    ['e1/2026-12-26', 'Sì, elimina', 'DELETE /events/e1'],
+    ['e2/2026-12-28', 'Solo lunedì 28 dicembre', 'DELETE /events/e2/occurrences/2026-12-28'],
+    ['e2/2026-12-28', 'Tutte le volte', 'DELETE /events/e2'],
+  ])('%s counts as deleted when it is gone already: %s', async (address, choice, route) => {
+    await open(`/agenda/evento/${address}/elimina`, { [route]: failure(404, 'event_not_found') })
+    tap(choice)
+    await vi.waitFor(() => expect(path()).toBe(`/agenda/${address.slice(3)}`))
+  })
+
+  it.each([
+    ['/agenda/nuovo', 'Salva evento', 'POST', '/events'],
+    ['/agenda/evento/e1/2026-12-26/modifica', 'Salva evento', 'PUT', '/events/e1'],
+    ['/agenda/evento/e2/2026-12-28/modifica/questa', 'Salva evento', 'PUT', '/events/e2/occurrences/2026-12-28'],
+    ['/agenda/evento/e1/2026-12-26/elimina', 'Sì, elimina', 'DELETE', '/events/e1'],
+    ['/agenda/collega', 'Crea link', 'POST', '/calendar-link'],
+  ])('%s says which family is on screen when it saves', async (address, button, method, route) => {
+    await open(address, { [`${method} ${route}`]: { id: 'e9', token }, 'GET /calendar-link': { active: false } })
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    tap(button)
+    const headers = expect.objectContaining({ 'X-Family-Id': 'f1' })
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(`/api${route}`, expect.objectContaining({ method, headers })))
   })
 
   it('deletes a single event after a confirmation', async () => {

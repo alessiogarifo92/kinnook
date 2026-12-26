@@ -17,6 +17,7 @@ async function addEvent(page: Page, event: Record<string, unknown>) {
     data: { time: null, repeat: null, repeatUntil: null, memberIds: [member.id], ...event },
   })
   expect(res.status()).toBe(201)
+  return ((await res.json()) as { id: string }).id
 }
 
 test('create, change and delete events, and read them from a calendar app', async ({ page, playwright, baseURL }, testInfo) => {
@@ -117,6 +118,30 @@ test('create, change and delete events, and read them from a calendar app', asyn
 
   // No error, with the policies of public/_headers in force.
   problems.expectNone()
+})
+
+test('an event changed on another phone in the meantime is not undone', async ({ page }, testInfo) => {
+  await signIn(page)
+  const { member } = await (await page.request.get('/api/me')).json()
+  const id = await addEvent(page, { title: 'Nuoto', date: romeDate(0) })
+  await page.goto(`/agenda/evento/${id}/${romeDate(0)}/modifica`)
+  await page.getByLabel('Cosa').fill('Corsa')
+  // Another phone moves it to tomorrow.
+  const res = await page.request.put(`/api/events/${id}`, {
+    headers: { Origin: `http://localhost:${process.env.E2E_PORT || 4173}` },
+    data: {
+      title: 'Tennis', date: romeDate(1), time: null, repeat: null, repeatUntil: null, memberIds: [member.id], version: 1,
+      saveId: crypto.randomUUID(),
+    },
+  })
+  expect(res.status()).toBe(204)
+  await tap(page, 'Salva evento')
+  await expect(page.getByRole('alert')).toContainText('la tua modifica non è stata salvata')
+  await expect(page.getByLabel('Cosa')).toHaveValue('Tennis')
+  await shot(page, testInfo, 'agenda-modifica-superata')
+  await tap(page, 'Salva evento')
+  await expect(page).toHaveURL(`/agenda/${romeDate(1)}`)
+  await expect(page.getByRole('link', { name: /Tennis/ })).toBeVisible()
 })
 
 test('a full agenda', async ({ page, playwright, baseURL }, testInfo) => {

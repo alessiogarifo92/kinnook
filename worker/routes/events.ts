@@ -1,18 +1,23 @@
 import { Hono } from 'hono'
 import type { SessionEnv } from '../env.ts'
 import {
-  cancelOccurrence, createEvent, deleteEvent, isEventDate, loadEventOn, loadOccurrences, replaceOccurrence, updateEvent,
+  cancelOccurrence, createEvent, deleteEvent, isEventDate, loadEvent, loadEventOn, loadOccurrences, replaceOccurrence, updateEvent,
   type EventInput,
 } from '../events.ts'
 import { daysBetween } from '../lib/dates.ts'
 import { apiError } from '../lib/errors.ts'
 import { readBody } from '../lib/input.ts'
 import { REPEATS } from '../lib/recurrence.ts'
+import { readBasis } from '../lib/version.ts'
+import { requireSameFamily } from '../session.ts'
 
 const MAX_TITLE = 100
 const MAX_RANGE_DAYS = 62
 
 export const events = new Hono<SessionEnv>()
+
+// What was typed for a family must not end up in one joined later.
+events.use(requireSameFamily)
 
 /** The fields of an event, checked. That the members are in the family is checked while saving. */
 function readEvent(body: Record<string, unknown>): EventInput {
@@ -47,9 +52,11 @@ events.post('/', async (c) => {
 })
 
 // The event with all its occurrences.
+events.get('/:id', async (c) => c.json(await loadEvent(c.env.DB, c.get('familyId'), c.req.param('id'))))
+
 events.put('/:id', async (c) => {
-  const input = readEvent(await readBody(c))
-  await updateEvent(c.env.DB, c.get('familyId'), c.req.param('id'), input)
+  const body = await readBody(c)
+  await updateEvent(c.env.DB, c.get('familyId'), c.req.param('id'), readEvent(body), readBasis(body))
   return c.body(null, 204)
 })
 
@@ -64,9 +71,9 @@ events.get('/:id/occurrences/:date', async (c) =>
 )
 
 events.put('/:id/occurrences/:date', async (c) => {
-  const input = readEvent(await readBody(c))
+  const body = await readBody(c)
   const { id, date } = c.req.param()
-  return c.json({ id: await replaceOccurrence(c.env.DB, c.get('familyId'), id, date, input) })
+  return c.json({ id: await replaceOccurrence(c.env.DB, c.get('familyId'), id, date, readEvent(body), readBasis(body)) })
 })
 
 events.delete('/:id/occurrences/:date', async (c) => {

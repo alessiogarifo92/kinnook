@@ -11,13 +11,15 @@ type RecipeFormProps = {
   title: string
   back: string
   initial: RecipeInput
+  /** Why the form started again, until something else goes wrong. */
+  warning?: string | null
   onSave: (input: RecipeInput) => Promise<void>
 }
 
 const SERVINGS = [2, 4, 6, 8]
 
 /** Name, for how many people, ingredients, steps. The server checks the answers. */
-export function RecipeForm({ title, back, initial, onSave }: RecipeFormProps) {
+export function RecipeForm({ title, back, initial, warning, onSave }: RecipeFormProps) {
   const { busy, error, run } = useAction()
   const [name, setName] = useState(initial.title)
   const [servings, setServings] = useState(initial.servings)
@@ -45,7 +47,7 @@ export function RecipeForm({ title, back, initial, onSave }: RecipeFormProps) {
     <Frame
       title={title}
       back={back}
-      error={error}
+      error={error ?? warning ?? null}
       primary={
         <PrimaryButton type="submit" form="recipe" busy={busy}>
           Salva ricetta

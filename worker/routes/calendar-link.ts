@@ -2,9 +2,13 @@ import { Hono } from 'hono'
 import type { SessionEnv } from '../env.ts'
 import { apiError } from '../lib/errors.ts'
 import { hashToken, newToken } from '../lib/tokens.ts'
+import { requireSameFamily } from '../session.ts'
 
 /** The secret link of a member to the calendar feed (ics.ts). Only its hash is stored, so it is shown once. */
 export const calendarLink = new Hono<SessionEnv>()
+
+// A window left open on another family must not replace the link of this one.
+calendarLink.use(requireSameFamily)
 
 calendarLink.get('/', async (c) => {
   const active = await c.env.DB.prepare('SELECT ics_token_hash IS NOT NULL AS active FROM members WHERE family_id = ? AND id = ?')

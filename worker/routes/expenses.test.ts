@@ -1,12 +1,13 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { loadMemberBalance } from '../balances.ts'
+import { BALANCES, loadMemberBalance, settle as settleIn } from '../balances.ts'
 import { call, createMember, createTwoFamilies, type TestMember } from '../test/families.ts'
 
 type Fields = Record<string, unknown>
 type Share = { memberId: string; cents: number }
 type Expense = {
   id: string; kind: string; title: string; amountCents: number; category: string | null; paidBy: string; date: string; shares: Share[]
+  version: number
 }
 type Balances = { balances: Share[]; transfers: { from: string; to: string; cents: number }[] }
 
@@ -23,8 +24,12 @@ const create = async (by: TestMember, change: Fields = {}) => {
   expect((await post(by, body)).status).toBe(204)
   return body.id
 }
-const put = (by: TestMember, id: string, change: Fields = {}) =>
-  by.call(`/expenses/${id}`, { method: 'PUT', body: groceries(by, { id: undefined, ...change }) })
+/** Changes an expense as it is now, from a form just opened. */
+const put = async (by: TestMember, id: string, change: Fields = {}) => {
+  const version = await env.DB.prepare('SELECT version FROM expenses WHERE family_id = ? AND id = ?').bind(by.familyId, id).first('version')
+  const body = groceries(by, { id: undefined, version: version ?? 1, saveId: crypto.randomUUID(), ...change })
+  return by.call(`/expenses/${id}`, { method: 'PUT', body })
+}
 const remove = (by: TestMember, id: string) => by.call(`/expenses/${id}`, { method: 'DELETE' })
 const leave = async (by: TestMember, member: TestMember) =>
   expect((await by.call(`/members/${member.memberId}`, { method: 'DELETE' })).status).toBe(204)
@@ -66,7 +71,7 @@ describe('expenses', () => {
     expect(next).toBeNull()
     expect(expenses[2]).toEqual({
       id: old, kind: 'expense', title: 'Farmacia sotto casa', amountCents: 1000, category: 'health', paidBy: marta.memberId,
-      date: '2026-12-20', shares: [share(marta, 1000)],
+      date: '2026-12-20', shares: [share(marta, 1000)], version: 1,
     })
     // Shares come in family order.
     expect((await read(luca, second)).shares).toEqual([share(marta, 334), share(luca, 666)])
@@ -144,12 +149,71 @@ describe('expenses', () => {
       title: 'Luce', amountCents: 501, category: 'home', paidBy: luca.memberId, date: '2026-12-24', shares: [share(marta, 251), share(luca, 250)],
     }
     expect((await put(marta, id, change)).status).toBe(204)
-    expect(await read(marta, id)).toEqual({ id, kind: 'expense', ...change })
+    expect(await read(marta, id)).toEqual({ id, kind: 'expense', version: 2, ...change })
     expect((await debts(marta)).balances).toEqual([share(marta, -251), share(luca, 251)])
 
     await expectError(await put(marta, id, { amountCents: 999 }), 400, 'invalid_shares')
     expect(await read(marta, id)).toMatchObject(change)
   })
+
+  it('are not overwritten from a page opened before somebody else changed them', async () => {
+    const { marta, luca } = await setUp()
+    const id = await create(marta)
+    const { version } = await read(marta, id)
+    expect((await put(luca, id, { title: 'Pescheria', version, shares: [share(luca, 1000)] })).status).toBe(204)
+    await expectError(await put(marta, id, { title: 'Panificio', version }), 409, 'expense_changed')
+    // The split is left alone too.
+    expect(await read(marta, id)).toMatchObject({ title: 'Pescheria', shares: [share(luca, 1000)], version: 2 })
+    expect((await put(marta, id, { title: 'Panificio', version: 2 })).status).toBe(204)
+  })
+
+  it('are changed again by the same form, whose answer was lost, until somebody else does', async () => {
+    const { marta, luca } = await setUp()
+    const id = await create(marta)
+    const form = { version: 1, saveId: crypto.randomUUID() }
+    const again = (title: string) => put(marta, id, { ...form, title })
+    expect((await Promise.all([again('Pane'), again('Pane')])).map(({ status }) => status)).toEqual([204, 204])
+    expect((await again('Pane e latte')).status).toBe(204)
+    expect(await read(marta, id)).toMatchObject({ title: 'Pane e latte', shares: [share(marta, 1000)] })
+    // Who saw it between two tries does not overwrite the last one.
+    await expectError(await put(luca, id, { version: 2 }), 409, 'expense_changed')
+    expect((await put(luca, id, { title: 'Pescheria' })).status).toBe(204)
+    await expectError(await again('Pane e latte'), 409, 'expense_changed')
+    expect(await read(marta, id)).toMatchObject({ title: 'Pescheria' })
+  })
+
+  it('say that they were changed also when a person of the old version cannot be in them any more', async () => {
+    const { marta, luca } = await setUp()
+    const id = await create(marta, { shares: [share(luca, 1000)] })
+    await leave(marta, luca)
+    expect((await put(marta, id)).status).toBe(204)
+    await expectError(await put(marta, id, { version: 1, shares: [share(luca, 1000)] }), 409, 'expense_changed')
+  })
+
+  it('are not overwritten when their first version is sent again', async () => {
+    const { marta, luca } = await setUp()
+    const body = groceries(marta)
+    expect((await post(marta, body)).status).toBe(204)
+    expect((await put(luca, body.id, { title: 'Pescheria', shares: [share(luca, 1000)] })).status).toBe(204)
+    await expectError(await post(marta, body), 409, 'expense_already_saved')
+    expect((await list(marta)).expenses).toMatchObject([{ title: 'Pescheria', shares: [share(luca, 1000)] }])
+  })
+
+  it('saved before versions existed can be changed', async () => {
+    const { marta } = await setUp()
+    const id = await create(marta)
+    await env.DB.prepare('UPDATE expenses SET last_save = NULL WHERE id = ?').bind(id).run()
+    expect((await put(marta, id, { title: 'Pane', version: 1 })).status).toBe(204)
+    expect(await read(marta, id)).toMatchObject({ title: 'Pane', version: 2 })
+  })
+
+  it.each([{ version: undefined }, { version: '1' }, { version: 0 }, { saveId: undefined }, { saveId: 'a b' }])(
+    'are changed only from a known version: %o',
+    async (change) => {
+      const { marta } = await setUp()
+      await expectError(await put(marta, await create(marta), change), 400, 'invalid_version')
+    },
+  )
 
   it('no longer count once deleted, and do not come back', async () => {
     const { marta, luca } = await setUp()
@@ -182,6 +246,14 @@ describe('balances', () => {
         { from: anna.memberId, to: marta.memberId, cents: 2076 },
       ],
     })
+  })
+
+  it('read every expense once, and no share of a deleted one', async () => {
+    const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN SELECT * FROM (${BALANCES})`).bind('f').all<{ detail: string }>()
+    expect(results.map(({ detail }) => detail).filter((detail) => /^(SEARCH|SCAN) [es]\b|expense/.test(detail))).toEqual([
+      expect.stringMatching(/^SEARCH e USING INDEX expenses_active \(family_id=\?\)/),
+      expect.stringMatching(/^SEARCH s USING INDEX \S+ \(family_id=\? AND expense_id=\?\)/),
+    ])
   })
 
   it('give the one of a single member to other modules', async () => {
@@ -238,6 +310,7 @@ describe('settlements', () => {
     expect(await debts(marta)).toEqual({ balances: [share(marta, 0), share(luca, 0)], transfers: [] })
     const settlement = {
       id, kind: 'settlement', title: '', amountCents: 500, category: null, paidBy: luca.memberId, date: '2026-12-27', shares: [share(marta, 500)],
+      version: 1,
     }
     expect((await list(marta)).expenses[0]).toEqual(settlement)
 
@@ -258,6 +331,50 @@ describe('settlements', () => {
     expect((await again()).status).toBe(204)
     expect(await stored(marta.familyId)).toEqual({ expenses: 2, shares: 2 })
     expect((await debts(marta)).transfers).toEqual([])
+  })
+
+  it('take no second share when an id is used again', async () => {
+    const { marta, luca } = await setUp()
+    const anna = await createMember(marta.familyId, 'Anna')
+    const id = crypto.randomUUID()
+    await create(marta, { shares: [share(luca, 1000)] })
+    expect((await settle(luca, luca, marta, 1000, { id })).status).toBe(204)
+    // The same payer to somebody else, then another payer.
+    await create(anna, { shares: [share(luca, 1000)] })
+    await expectError(await settle(luca, luca, anna, 1000, { id }), 409, 'debt_changed')
+    await create(luca, { shares: [share(marta, 2000)], amountCents: 2000 })
+    const [transfer] = (await debts(marta)).transfers
+    expect(transfer).toMatchObject({ from: marta.memberId, to: luca.memberId })
+    await expectError(await settle(marta, marta, luca, transfer!.cents, { id }), 409, 'debt_changed')
+    expect((await read(marta, id)).shares).toEqual([share(marta, 1000)])
+  })
+
+  it('cancelled by somebody are not taken for recorded when they are sent again', async () => {
+    const { marta, luca } = await setUp()
+    await create(marta, { shares: [share(luca, 1000)] })
+    const id = crypto.randomUUID()
+    expect((await settle(luca, luca, marta, 1000, { id })).status).toBe(204)
+    expect((await remove(marta, id)).status).toBe(204)
+    await expectError(await settle(luca, luca, marta, 1000, { id }), 409, 'debt_changed')
+    expect((await debts(marta)).transfers).toEqual([{ from: luca.memberId, to: marta.memberId, cents: 1000 }])
+  })
+
+  it.each(['who pays', 'who receives'])('are refused when the balance of %s changes at the last moment', async (who) => {
+    const { marta, luca } = await setUp()
+    const anna = await createMember(marta.familyId, 'Anna')
+    await create(marta, { shares: [share(luca, 1000)] })
+    const changed = who === 'who pays' ? luca : marta
+    // After the balances were read, before the payment is saved. The balance of the other one stays the same.
+    const db = {
+      prepare: (sql: string) => env.DB.prepare(sql),
+      batch: async (statements: D1PreparedStatement[]) => {
+        await create(anna, { amountCents: 300, shares: [share(changed, 300)] })
+        return env.DB.batch(statements)
+      },
+    } as D1Database
+    const payment = { id: crypto.randomUUID(), from: luca.memberId, to: marta.memberId, cents: 1000, date: '2026-12-27' }
+    await expect(settleIn(db, marta.familyId, payment)).rejects.toThrow('debt_changed')
+    expect(await stored(marta.familyId)).toEqual({ expenses: 2, shares: 2 })
   })
 
   it('are recorded once when both people do it', async () => {
@@ -316,6 +433,9 @@ it('refuses a window that is still open on another family', async () => {
   for (const res of [
     await as(paolo.familyId, '/expenses', 'POST', groceries(marta)),
     await as(paolo.familyId, `/expenses/${id}`, 'PUT', groceries(marta)),
+    await as(paolo.familyId, '/expenses', 'GET'),
+    await as(paolo.familyId, `/expenses/${id}`, 'GET'),
+    await as(paolo.familyId, '/balances', 'GET'),
     await as(paolo.familyId, `/expenses/${id}`, 'DELETE'),
     await as(paolo.familyId, '/settlements', 'POST', payment),
   ]) {

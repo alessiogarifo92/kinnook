@@ -9,13 +9,15 @@ export type RecipeSummary = {
 }
 
 export type Recipe = RecipeSummary & {
+  /** Grows at every change (src/app/useChange.ts). */
+  version: number
   /** Lines of text, or empty. */
   steps: string
   ingredients: { name: string; qty: string | null }[]
 }
 
-/** What `POST` and `PUT` on `/recipes` take. */
-export type RecipeInput = Omit<Recipe, 'id'>
+/** What `POST` and, with a version, `PUT` on `/recipes` take. */
+export type RecipeInput = Omit<Recipe, 'id' | 'version'>
 
 const REFRESH_MS = 60_000
 

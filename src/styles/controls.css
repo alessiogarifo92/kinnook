@@ -37,6 +37,23 @@
   outline-offset: 0;
 }
 
+.field textarea {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--field-border);
+  border-radius: var(--radius-field);
+  background: var(--paper);
+  resize: vertical;
+}
+
+.field textarea:focus-visible {
+  border-color: var(--section);
+  outline: 2px solid var(--section);
+  outline-offset: 0;
+}
+
 .choices {
   margin-top: var(--space-4);
 }

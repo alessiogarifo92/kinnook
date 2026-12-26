@@ -9,6 +9,8 @@ type Occurrence = { eventId: string; date: string; title: string; time: string |
 const lesson = (by: TestMember, change: Event = {}) => ({
   title: 'Nuoto', date: '2027-01-11', time: '17:00', repeat: 'weekly', repeatUntil: null, memberIds: [by.memberId], ...change,
 })
+/** What a form just opened on an event that nobody changed sends. */
+const change = (by: TestMember, fields: Event = {}) => ({ ...lesson(by, fields), version: 1, saveId: crypto.randomUUID() })
 const post = (by: TestMember, body: unknown) => by.call('/events', { method: 'POST', body })
 const create = async (by: TestMember, change: Event = {}) => {
   const res = await post(by, lesson(by, change))
@@ -134,13 +136,13 @@ describe('one occurrence', () => {
   it('is read with the series it belongs to', async () => {
     const { ours } = await createTwoFamilies()
     const id = await create(ours, { repeatUntil: '2027-03-01' })
-    expect(await (await ours.call(at(id, '2027-01-18'))).json()).toEqual({ id, ...lesson(ours, { repeatUntil: '2027-03-01' }) })
+    expect(await (await ours.call(at(id, '2027-01-18'))).json()).toEqual({ id, version: 1, ...lesson(ours, { repeatUntil: '2027-03-01' }) })
   })
 
   it.each(['2027-01-12', '2027-01-04', '2027-02-30', '2200-01-06', 'oggi'])('does not exist on %s', async (date) => {
     const { ours } = await createTwoFamilies()
     const id = await create(ours)
-    const body = lesson(ours)
+    const body = change(ours)
     await expectError(await ours.call(at(id, date)), 404, 'event_not_found')
     await expectError(await ours.call(at(id, date), { method: 'DELETE' }), 404, 'event_not_found')
     await expectError(await ours.call(at(id, date), { method: 'PUT', body }), 404, 'event_not_found')
@@ -160,7 +162,7 @@ describe('one occurrence', () => {
     const id = await create(ours)
     const res = await ours.call(at(id, '2027-01-18'), {
       method: 'PUT',
-      body: lesson(ours, { title: 'Nuoto, gara', date: '2027-01-19', time: null }),
+      body: change(ours, { title: 'Nuoto, gara', date: '2027-01-19', time: null }),
     })
     expect(res.status).toBe(200)
     const moved = (await res.json<{ id: string }>()).id
@@ -172,8 +174,8 @@ describe('one occurrence', () => {
   it('is changed only once when two people do it together', async () => {
     const { ours } = await createTwoFamilies()
     const id = await create(ours)
-    const change = () => ours.call(at(id, '2027-01-18'), { method: 'PUT', body: lesson(ours, { title: 'Gara' }) })
-    const statuses = (await Promise.all([change(), change(), change()])).map(({ status }) => status)
+    const save = () => ours.call(at(id, '2027-01-18'), { method: 'PUT', body: change(ours, { title: 'Gara' }) })
+    const statuses = (await Promise.all([save(), save(), save()])).map(({ status }) => status)
     expect(statuses.toSorted()).toEqual([200, 404, 404])
     expect(await stored(ours.familyId)).toEqual({ events: 2, members: 2, exceptions: 1 })
   })
@@ -181,9 +183,29 @@ describe('one occurrence', () => {
   it('stays as it is when the change is refused', async () => {
     const { ours, theirs } = await createTwoFamilies()
     const id = await create(ours)
-    const body = lesson(ours, { memberIds: [theirs.memberId] })
+    const body = change(ours, { memberIds: [theirs.memberId] })
     await expectError(await ours.call(at(id, '2027-01-18'), { method: 'PUT', body }), 404, 'member_not_found')
     expect(await stored(ours.familyId)).toEqual({ events: 1, members: 1, exceptions: 0 })
+  })
+
+  it('is not changed from a page opened before the series was', async () => {
+    const { ours } = await createTwoFamilies()
+    const luca = await createMember(ours.familyId, 'Luca')
+    const id = await create(ours)
+    expect((await luca.call(`/events/${id}`, { method: 'PUT', body: change(luca, { time: '18:00' }) })).status).toBe(204)
+    const save = (fields: Event) => ours.call(at(id, '2027-01-18'), { method: 'PUT', body: { ...change(ours, { title: 'Gara' }), ...fields } })
+    await expectError(await save({}), 409, 'event_changed')
+    expect(await stored(ours.familyId)).toEqual({ events: 1, members: 1, exceptions: 0 })
+    await expectError(await save({ version: undefined }), 400, 'invalid_version')
+    expect((await save({ version: 2 })).status).toBe(200)
+  })
+
+  it('does not stop the change of another one', async () => {
+    const { ours } = await createTwoFamilies()
+    const id = await create(ours)
+    for (const day of ['2027-01-18', '2027-01-25']) {
+      expect((await ours.call(at(id, day), { method: 'PUT', body: change(ours, { date: day, repeat: null }) })).status).toBe(200)
+    }
   })
 
   it('of an event that does not repeat is the event itself', async () => {
@@ -197,7 +219,8 @@ describe('one occurrence', () => {
 
 describe('the whole event', () => {
   const cancel = (by: TestMember, id: string, date: string) => by.call(`/events/${id}/occurrences/${date}`, { method: 'DELETE' })
-  const put = (by: TestMember, id: string, change: Event) => by.call(`/events/${id}`, { method: 'PUT', body: lesson(by, change) })
+  const put = (by: TestMember, id: string, fields: Event) =>
+    by.call(`/events/${id}`, { method: 'PUT', body: { ...change(by), ...fields } })
 
   it('is changed with its people, and keeps the cancelled days', async () => {
     const { ours } = await createTwoFamilies()
@@ -271,6 +294,40 @@ describe('the whole event', () => {
     expect(await stored(ours.familyId)).toEqual({ events: 1, members: 1, exceptions: 1 })
   })
 
+  it('is not overwritten from a page opened before somebody else changed it', async () => {
+    const { ours } = await createTwoFamilies()
+    const luca = await createMember(ours.familyId, 'Luca')
+    const id = await create(ours)
+    await cancel(ours, id, '2027-01-18')
+    expect((await put(luca, id, { title: 'Corsa' })).status).toBe(204)
+    // Neither the event, nor its people, nor its cancelled days, moved or forgotten.
+    await expectError(await put(ours, id, { date: '2027-01-12' }), 409, 'event_changed')
+    await expectError(await put(ours, id, { repeat: 'monthly' }), 409, 'event_changed')
+    expect(await list(ours, '2027-01-11', '2027-01-25')).toMatchObject([
+      { date: '2027-01-11', title: 'Corsa', memberIds: [luca.memberId] },
+      { date: '2027-01-25', title: 'Corsa', memberIds: [luca.memberId] },
+    ])
+    expect(await (await ours.call(`/events/${id}`)).json()).toEqual({ id, version: 2, ...lesson(luca, { title: 'Corsa' }) })
+  })
+
+  it('is changed again by the same form, whose answer was lost, until somebody else does', async () => {
+    const { ours } = await createTwoFamilies()
+    const id = await create(ours)
+    await cancel(ours, id, '2027-01-18')
+    const form = { date: '2027-01-12', version: 1, saveId: crypto.randomUUID() }
+    expect((await put(ours, id, form)).status).toBe(204)
+    expect((await put(ours, id, { ...form, title: 'Corsa' })).status).toBe(204)
+    // The cancelled day has moved once.
+    expect(await days(ours, '2027-01-11', '2027-01-26')).toEqual(['2027-01-12 Corsa', '2027-01-26 Corsa'])
+    expect((await put(ours, id, { title: 'Tennis', version: 3 })).status).toBe(204)
+    await expectError(await put(ours, id, form), 409, 'event_changed')
+  })
+
+  it.each([{ version: undefined }, { version: 'x' }, { saveId: undefined }])('is changed only from a known version: %o', async (fields) => {
+    const { ours } = await createTwoFamilies()
+    await expectError(await put(ours, await create(ours), fields), 400, 'invalid_version')
+  })
+
   it('is deleted with everything it has', async () => {
     const { ours } = await createTwoFamilies()
     const id = await create(ours)
@@ -285,13 +342,14 @@ describe('the whole event', () => {
 it('cannot touch another family', async () => {
   const { ours, theirs } = await createTwoFamilies()
   const id = await create(theirs)
-  const body = lesson(ours)
+  const body = change(ours)
   const occurrence = `/events/${id}/occurrences/2027-01-18`
 
   expect(await list(ours, '2027-01-01', '2027-01-31')).toEqual([])
   for (const [path, init] of [
     [`/events/${id}`, { method: 'PUT', body }],
     [`/events/${id}`, { method: 'DELETE' }],
+    [`/events/${id}`, {}],
     [occurrence, {}],
     [occurrence, { method: 'PUT', body }],
     [occurrence, { method: 'DELETE' }],
@@ -305,4 +363,25 @@ it('cannot touch another family', async () => {
   expect(await days(theirs, '2027-01-11', '2027-01-18')).toEqual(['2027-01-11 Nuoto', '2027-01-18 Nuoto'])
   expect(await stored(theirs.familyId)).toEqual({ events: 1, members: 1, exceptions: 0 })
   expect(await stored(ours.familyId)).toEqual({ events: 1, members: 1, exceptions: 0 })
+})
+
+it('refuses a window that is still open on another family', async () => {
+  const { ours, theirs } = await createTwoFamilies()
+  const id = await create(ours)
+  const occurrence = `/events/${id}/occurrences/2027-01-18`
+  const as = (familyId: string, path: string, method: string, body?: unknown) =>
+    ours.call(path, { method, body, headers: { 'X-Family-Id': familyId } })
+  for (const res of [
+    await as(theirs.familyId, '/events', 'POST', lesson(ours)),
+    await as(theirs.familyId, `/events/${id}`, 'PUT', change(ours)),
+    await as(theirs.familyId, `/events/${id}`, 'DELETE'),
+    await as(theirs.familyId, occurrence, 'PUT', change(ours)),
+    await as(theirs.familyId, occurrence, 'DELETE'),
+    await as(theirs.familyId, '/calendar-link', 'POST'),
+  ]) {
+    await expectError(res, 409, 'other_family')
+  }
+  expect(await stored(ours.familyId)).toEqual({ events: 1, members: 1, exceptions: 0 })
+  expect(await (await ours.call('/calendar-link')).json()).toEqual({ active: false })
+  expect((await as(ours.familyId, occurrence, 'DELETE')).status).toBe(204)
 })

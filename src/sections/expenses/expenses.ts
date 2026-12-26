@@ -1,3 +1,4 @@
+import { useMe } from '../../app/session.tsx'
 import { useApi } from '../../app/useApi.ts'
 import { addDays, fullDate } from '../../lib/dates.ts'
 import type { Me } from '../../lib/me.ts'
@@ -7,6 +8,8 @@ import { formatCents, type Share } from './money.ts'
 /** An expense as `GET /expenses` lists it, or a settlement: one share, of who received the money. */
 export type Expense = {
   id: string
+  /** Grows at every change (src/app/useChange.ts). */
+  version: number
   kind: 'expense' | 'settlement'
   /** Empty for a settlement, and `category` is null. */
   title: string
@@ -18,7 +21,7 @@ export type Expense = {
   shares: Share[]
 }
 
-/** What `POST` and `PUT` on `/expenses` take. Null is an amount that cannot be read: the server refuses it. */
+/** What `POST` and, with a version, `PUT` on `/expenses` take. Null is an amount that cannot be read: the server refuses it. */
 export type ExpenseInput = {
   title: string
   amountCents: number | null
@@ -38,14 +41,16 @@ export type Balances = {
   transfers: Transfer[]
 }
 
-const REFRESH_MS = 60_000
+// Not every minute: each answer of `GET /balances` goes through all the expenses of the family. The list is read at the same
+// moments, so that it never shows an expense that the balances above it do not have.
+const useFamilyApi = <T>(path: string) => useApi<T>(path, { whenBack: true, family: useMe().family.id })
 
-/** The balances of the family, kept up to date while the app is visible. */
-export const useBalances = () => useApi<Balances>('/balances', { everyMs: REFRESH_MS })
+/** The balances of the family, read when a screen opens and when the app comes back to it. */
+export const useBalances = () => useFamilyApi<Balances>('/balances')
 
 /** Thirty expenses from the latest, or those that come after `before`; `next` is the `before` of the older ones. */
 export const useExpenses = (before?: string) =>
-  useApi<{ expenses: Expense[]; next: string | null }>(before ? `/expenses?before=${before}` : '/expenses', { everyMs: REFRESH_MS })
+  useFamilyApi<{ expenses: Expense[]; next: string | null }>(before ? `/expenses?before=${before}` : '/expenses')
 
 /** The payments a member has to make or to receive. */
 export const transfersOf = (memberId: string, transfers: Transfer[]) =>

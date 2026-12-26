@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Field } from '../../app/Field.tsx'
 import { Frame, PrimaryButton, SecondaryButton } from '../../app/Frame.tsx'
+import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
 import { useApi } from '../../app/useApi.ts'
 import { useCopyLink } from '../../family/useCopyLink.ts'
@@ -12,6 +13,7 @@ const TITLE = 'Collega'
 /** Creates the secret link with which Google and Apple Calendar read the events. It can be seen only once. */
 export function CalendarLink() {
   const { data, error: loadError, reload } = useApi<{ active: boolean }>('/calendar-link')
+  const { family } = useMe()
   const { busy, error, run } = useAction()
   const [replacing, setReplacing] = useState(false)
   const [token, setToken] = useState<string | null>(null)
@@ -25,7 +27,8 @@ export function CalendarLink() {
     )
   }
 
-  const create = () => void run(async () => setToken((await api<{ token: string }>('/calendar-link', { method: 'POST' })).token))
+  const create = () =>
+    void run(async () => setToken((await api<{ token: string }>('/calendar-link', { method: 'POST', family: family.id })).token))
 
   if (replacing) {
     return (

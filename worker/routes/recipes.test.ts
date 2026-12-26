@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { call, createMember, createTwoFamilies, type TestMember } from '../test/families.ts'
 
 type Fields = Record<string, unknown>
-type Recipe = { id: string; title: string; servings: number | null; steps: string; ingredients: { name: string; qty: string | null }[] }
+type Recipe = { id: string; title: string; servings: number | null; steps: string; ingredients: { name: string; qty: string | null }[]; version: number }
 type Item = { id: string; name: string; qty: string | null; aisle: string | null; done: boolean }
 
 const norma = (change: Fields = {}) => ({
@@ -20,8 +20,12 @@ const create = async (by: TestMember, change: Fields = {}) => {
   expect((await post(by, body)).status).toBe(204)
   return body.id
 }
-const put = (by: TestMember, id: string, change: Fields = {}) =>
-  by.call(`/recipes/${id}`, { method: 'PUT', body: norma({ id: undefined, ...change }) })
+/** Changes a recipe as it is now, from a form just opened. */
+const put = async (by: TestMember, id: string, change: Fields = {}) => {
+  const version = await env.DB.prepare('SELECT version FROM recipes WHERE family_id = ? AND id = ?').bind(by.familyId, id).first('version')
+  const body = norma({ id: undefined, version: version ?? 1, saveId: crypto.randomUUID(), ...change })
+  return by.call(`/recipes/${id}`, { method: 'PUT', body })
+}
 const remove = (by: TestMember, id: string) => by.call(`/recipes/${id}`, { method: 'DELETE' })
 const list = async (by: TestMember) => await (await by.call('/recipes')).json<Fields[]>()
 const read = async (by: TestMember, id: string) => await (await by.call(`/recipes/${id}`)).json<Recipe>()
@@ -58,13 +62,14 @@ describe('recipes', () => {
     expect(await read(luca, id)).toEqual({
       id, title: 'Pasta alla Norma', servings: 4, steps: 'Friggi le melanzane.\n\nPrepara il sugo.',
       ingredients: [{ name: 'Ricotta salata', qty: '100 g' }, { name: 'Basilico', qty: null }, { name: 'Aglio', qty: null }],
+      version: 1,
     })
   })
 
   it('need only a title', async () => {
     const { marta } = await setUp()
     const id = await create(marta, { servings: null, steps: '', ingredients: [] })
-    expect(await read(marta, id)).toEqual({ id, title: 'Pasta alla Norma', servings: null, steps: '', ingredients: [] })
+    expect(await read(marta, id)).toEqual({ id, title: 'Pasta alla Norma', servings: null, steps: '', ingredients: [], version: 1 })
   })
 
   it('can be as long as the limits, and go whole to the shopping list', async () => {
@@ -116,11 +121,48 @@ describe('recipes', () => {
     const other = await create(marta)
     const change = { title: 'Norma leggera', servings: 2, steps: 'Al forno.', ingredients: [{ name: 'Basilico', qty: '1 mazzo' }] }
     expect((await put(luca, id, change)).status).toBe(204)
-    expect(await read(marta, id)).toEqual({ id, ...change })
+    expect(await read(marta, id)).toEqual({ id, version: 2, ...change })
     expect((await read(marta, other)).ingredients).toHaveLength(3)
 
     await expectError(await put(marta, id, { title: '' }), 400, 'invalid_recipe_title')
-    expect(await read(marta, id)).toEqual({ id, ...change })
+    expect(await read(marta, id)).toEqual({ id, version: 2, ...change })
+  })
+
+  it('are not overwritten from a page opened before somebody else changed them', async () => {
+    const { marta, luca } = await setUp()
+    const id = await create(marta)
+    const theirs = { title: 'Norma di Luca', ingredients: [{ name: 'Basilico', qty: '1 mazzo' }] }
+    expect((await put(luca, id, { ...theirs, version: 1 })).status).toBe(204)
+    await expectError(await put(marta, id, { version: 1, ingredients: [] }), 409, 'recipe_changed')
+    expect(await read(marta, id)).toMatchObject({ ...theirs, version: 2 })
+  })
+
+  it('are changed again by the same form, whose answer was lost, until somebody else does', async () => {
+    const { marta, luca } = await setUp()
+    const id = await create(marta)
+    const form = { version: 1, saveId: crypto.randomUUID() }
+    expect((await put(marta, id, form)).status).toBe(204)
+    expect((await put(marta, id, { ...form, title: 'Corretta' })).status).toBe(204)
+    expect(await read(marta, id)).toMatchObject({ title: 'Corretta', ingredients: norma().ingredients })
+    expect((await put(luca, id, { title: 'Di Luca', ingredients: [] })).status).toBe(204)
+    await expectError(await put(marta, id, form), 409, 'recipe_changed')
+    expect(await read(marta, id)).toMatchObject({ title: 'Di Luca', ingredients: [] })
+  })
+
+  it('are not overwritten when their first version is sent again', async () => {
+    const { marta, luca } = await setUp()
+    const body = norma()
+    expect((await post(marta, body)).status).toBe(204)
+    // Corrected before the first answer arrived.
+    expect((await post(marta, { ...body, title: 'Corretta' })).status).toBe(204)
+    expect((await put(luca, body.id, { title: 'Di Luca', ingredients: [] })).status).toBe(204)
+    await expectError(await post(marta, body), 409, 'recipe_already_saved')
+    expect(await read(marta, body.id)).toMatchObject({ title: 'Di Luca', ingredients: [] })
+  })
+
+  it.each([{ version: undefined }, { version: 1.5 }, { saveId: undefined }])('are changed only from a known version: %o', async (change) => {
+    const { marta } = await setUp()
+    await expectError(await put(marta, await create(marta), change), 400, 'invalid_version')
   })
 
   it('are gone once deleted, and do not come back', async () => {

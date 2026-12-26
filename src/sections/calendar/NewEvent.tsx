@@ -14,7 +14,7 @@ export function NewEvent({ day }: { day: string | undefined }) {
       back={day ? dayPath(day) : '/agenda'}
       initial={{ title: '', date: day ?? today(family.timezone), time: '', repeat: null, repeatUntil: null, memberIds: [member.id] }}
       onSave={async (body) => {
-        await api('/events', { method: 'POST', body })
+        await api('/events', { method: 'POST', body, family: family.id })
         navigate(dayPath(body.date), { replace: true })
       }}
     />

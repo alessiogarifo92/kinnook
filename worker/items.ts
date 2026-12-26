@@ -1,4 +1,5 @@
 import { AISLES } from '../src/sections/shopping/aisles.ts'
+import { MAX_NAME, MAX_QTY } from '../src/sections/shopping/limits.ts'
 import { apiError } from './lib/errors.ts'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -10,8 +11,6 @@ const DONE_SHOWN_DAYS = 1
  */
 const KEPT_DAYS = 30
 
-export const MAX_NAME = 80
-export const MAX_QTY = 30
 
 const iso = (ms: number) => new Date(ms).toISOString()
 

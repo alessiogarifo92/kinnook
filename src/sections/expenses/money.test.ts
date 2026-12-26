@@ -17,9 +17,14 @@ describe('reading an amount typed in Italian', () => {
     ['1.234,50', 123450],
     ['1.234', 123400],
     ['1.234.567,89', 123456789],
+    ['1.500', 150000],
+    ['10.000', 1000000],
+    ['0,5', 50],
     // Some keyboards only have the dot.
     ['12.50', 1250],
     ['12.5', 1250],
+    ['0.50', 50],
+    ['.50', 50],
     // Not 1998 or 114: no arithmetic with fractions.
     ['19,99', 1999],
     ['1,15', 115],
@@ -27,7 +32,9 @@ describe('reading an amount typed in Italian', () => {
     expect(parseCents(text)).toBe(cents)
   })
 
-  it.each(['', ' ', ',', '€', 'dieci', '-5', '12,345', '1,2,3', '1.23,50', '12.34.567', '1234.567,00', '1e3', '12 50'])(
+  it.each(['', ' ', ',', '€', 'dieci', '-5', '12,345', '1,2,3', '1.23,50', '12.34.567', '1234.567,00', '1e3', '12 50',
+    // The dot cannot be the one of the thousands: it was meant as a comma, but not as cents.
+    '0.500', '0.500,00', '00.500', '012.500', '0.001', '.500', '1.2345', '12.', '1,500', '1,234.50'])(
     '%j is not an amount',
     (text) => {
       expect(parseCents(text)).toBeNull()

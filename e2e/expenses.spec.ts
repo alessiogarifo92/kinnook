@@ -99,6 +99,28 @@ test('add, change and delete expenses, and settle up', async ({ page, playwright
   await phone.dispose()
 })
 
+test('a change made on another phone in the meantime is not undone', async ({ page, playwright, baseURL }, testInfo) => {
+  await signIn(page)
+  const paolo = await join(page, playwright, baseURL!, 'Paolo')
+  const id = crypto.randomUUID()
+  const shares = [{ memberId: paolo.id, cents: 1000 }]
+  await addExpense(page.request, { id, title: 'Mercato', amountCents: 1000, paidBy: paolo.id, shares })
+  await page.goto(`/conti/spesa/${id}/modifica`)
+  await page.getByLabel('Che cosa').fill('Pane')
+  const change = { title: 'Pescheria', amountCents: 1000, category: 'other', paidBy: paolo.id, date: '2026-12-01', shares }
+  const res = await paolo.phone.put(`/api/expenses/${id}`, { headers, data: { ...change, version: 1, saveId: crypto.randomUUID() } })
+  expect(res.status()).toBe(204)
+
+  await tap(page, 'Salva spesa')
+  await expect(page.getByRole('alert')).toContainText('la tua modifica non è stata salvata')
+  await expect(page.getByLabel('Che cosa')).toHaveValue('Pescheria')
+  await shot(page, testInfo, 'conti-modifica-superata')
+  await page.getByLabel('Che cosa').fill('Pane e pesce')
+  await tap(page, 'Salva spesa')
+  await expect(page.getByRole('link', { name: /Pane e pesce/ })).toBeVisible()
+  await paolo.phone.dispose()
+})
+
 test('who was removed is there until the debt is settled', async ({ page, playwright, baseURL }, testInfo) => {
   await signIn(page)
   const { member } = await (await page.request.get('/api/me')).json()

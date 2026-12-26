@@ -5,6 +5,7 @@ import { deleteExpense, listExpenses, loadExpense, saveExpense, type ExpenseInpu
 import { apiError } from '../lib/errors.ts'
 import { readBody } from '../lib/input.ts'
 import { isCents, isId, readExpenseDate } from '../lib/money-input.ts'
+import { readBasis } from '../lib/version.ts'
 import { requireSameFamily } from '../session.ts'
 
 const MAX_TITLE = 100
@@ -56,9 +57,11 @@ expenses.post('/', async (c) => {
 })
 
 expenses.put('/:id', async (c) => {
-  const input = readExpense(await readBody(c))
+  const body = await readBody(c)
+  const input = readExpense(body)
+  const basis = readBasis(body)
   const { id } = await loadExpense(c.env.DB, c.get('familyId'), c.req.param('id'))
-  await saveExpense(c.env.DB, c.get('familyId'), id, input)
+  await saveExpense(c.env.DB, c.get('familyId'), id, input, basis)
   return c.body(null, 204)
 })
 

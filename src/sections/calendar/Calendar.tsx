@@ -20,7 +20,9 @@ export function Calendar({ segments }: { segments: string[] }) {
   if (first === 'nuovo' && third === undefined && (second === undefined || isDate(second))) return <NewEvent day={second} />
   if (first === 'collega' && second === undefined) return <CalendarLink />
   if (first === 'evento' && second !== undefined && third !== undefined && isDate(third)) {
-    return <EventPage key={`${second} ${third}`} id={second} day={third} segments={rest} />
+    // Every page of a change has its own key, so that the event is read again when it opens.
+    const step = rest[0] === 'modifica' ? rest.join('/') : ''
+    return <EventPage key={`${second} ${third} ${step}`} id={second} day={third} segments={rest} />
   }
   return <NotFound />
 }

@@ -1,6 +1,7 @@
 import { useId, type KeyboardEvent } from 'react'
 import { SecondaryButton } from '../../app/Frame.tsx'
 import { TrashIcon } from '../../app/icons.tsx'
+import { MAX_NAME, MAX_QTY } from '../shopping/limits.ts'
 import { MAX_INGREDIENTS } from './limits.ts'
 
 /** What is written for one ingredient. */
@@ -36,7 +37,7 @@ export function IngredientFields({ rows, onChange }: { rows: Row[]; onChange: (r
               enterKeyHint="next"
               aria-label={`Ingrediente ${i + 1}`}
               placeholder="Che cosa"
-              maxLength={80}
+              maxLength={MAX_NAME}
               autoFocus={added}
               value={name}
               onChange={(e) => change(key, { name: e.target.value })}
@@ -48,7 +49,7 @@ export function IngredientFields({ rows, onChange }: { rows: Row[]; onChange: (r
               enterKeyHint="next"
               aria-label={`Quantità ${i + 1}`}
               placeholder="Quanto"
-              maxLength={30}
+              maxLength={MAX_QTY}
               value={qty}
               onChange={(e) => change(key, { qty: e.target.value })}
               onKeyDown={(e) => onEnter(e, () => !isFull && addAt(i + 1))}

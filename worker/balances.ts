@@ -1,11 +1,18 @@
 import { apiError } from './lib/errors.ts'
 import { suggestTransfers, type Transfer } from './lib/settle-up.ts'
 
-/** What every expense and settlement of the family ?1 adds to a balance: the total for who paid, minus each share. */
-const ENTRIES = `SELECT paid_by AS member_id, amount_cents AS cents FROM expenses WHERE family_id = ?1 AND deleted_at IS NULL
-  UNION ALL
-  SELECT s.member_id, -s.cents FROM expenses e JOIN expense_shares s ON s.family_id = e.family_id AND s.expense_id = e.id
-  WHERE e.family_id = ?1 AND e.deleted_at IS NULL`
+/**
+ * SQL: the balance of everybody in an expense or a settlement of the family ?1. Each share is owed by its member to who
+ * paid, and the shares add up to the total, so one pass over them is enough. It is still the whole history: read it only
+ * when needed. The CROSS JOIN keeps SQLite from starting from the shares, those of deleted expenses included.
+ */
+export const BALANCES = `WITH owed AS MATERIALIZED (
+    SELECT e.paid_by, s.member_id, sum(s.cents) AS cents
+    FROM expenses e CROSS JOIN expense_shares s ON s.family_id = e.family_id AND s.expense_id = e.id
+    WHERE e.family_id = ?1 AND e.deleted_at IS NULL GROUP BY e.paid_by, s.member_id
+  )
+  SELECT member_id, sum(cents) AS cents
+  FROM (SELECT paid_by AS member_id, cents FROM owed UNION ALL SELECT member_id, -cents FROM owed) GROUP BY member_id`
 
 type BalanceRow = { memberId: string; removed: number; cents: number }
 
@@ -17,7 +24,7 @@ export async function loadBalances(db: D1Database, familyId: string) {
   const { results } = await db
     .prepare(
       `SELECT m.id AS memberId, m.removed_at IS NOT NULL AS removed, coalesce(b.cents, 0) AS cents
-       FROM members m LEFT JOIN (SELECT member_id, sum(cents) AS cents FROM (${ENTRIES}) GROUP BY member_id) b ON b.member_id = m.id
+       FROM members m LEFT JOIN (${BALANCES}) b ON b.member_id = m.id
        WHERE m.family_id = ?1 ORDER BY m.rowid`,
     )
     .bind(familyId)
@@ -55,18 +62,19 @@ export async function settle(db: D1Database, familyId: string, settlement: Settl
       .prepare(
         `INSERT INTO expenses (family_id, id, title, amount_cents, paid_by, date, kind)
          SELECT ?1, ?2, '', ?5, ?3, ?6, 'settlement'
-         WHERE (SELECT sum(cents) FROM (${ENTRIES}) WHERE member_id = ?3) = ?7
-           AND (SELECT sum(cents) FROM (${ENTRIES}) WHERE member_id = ?4) = ?8
+         WHERE (SELECT count(*) FROM (${BALANCES}) WHERE (member_id = ?3 AND cents = ?7) OR (member_id = ?4 AND cents = ?8)) = 2
          ON CONFLICT DO NOTHING`,
       )
       .bind(familyId, id, from, to, cents, date, balanceOf(from), balanceOf(to)),
+    // Unless the id is the one of an older settlement, which has its share already.
     db
       .prepare(
         `INSERT INTO expense_shares (family_id, expense_id, member_id, cents)
-         SELECT family_id, id, ?3, amount_cents FROM expenses WHERE family_id = ?1 AND id = ?2 AND kind = 'settlement'
-         ON CONFLICT DO NOTHING`,
+         SELECT family_id, id, ?3, amount_cents FROM expenses e
+         WHERE family_id = ?1 AND id = ?2 AND kind = 'settlement' AND paid_by = ?4
+           AND NOT EXISTS (SELECT 1 FROM expense_shares WHERE family_id = e.family_id AND expense_id = e.id)`,
       )
-      .bind(familyId, id, to),
+      .bind(familyId, id, to, from),
   ])
   if (recorded!.meta.changes === 0 && !(await isRecorded(db, familyId, settlement))) throw apiError(409, 'debt_changed')
 }

@@ -14,11 +14,13 @@ type EventFormProps = {
   initial: EventInput
   /** Without it the event cannot repeat: one occurrence that leaves its series. */
   canRepeat?: boolean
+  /** Why the form started again, until something else goes wrong. */
+  warning?: string | null
   onSave: (input: EventInput) => Promise<void>
 }
 
 /** What, when, who. The server checks the answers. */
-export function EventForm({ title, back, initial, canRepeat = true, onSave }: EventFormProps) {
+export function EventForm({ title, back, initial, canRepeat = true, warning, onSave }: EventFormProps) {
   const { family, members } = useMe()
   const { busy, error, run } = useAction()
   const [name, setName] = useState(initial.title)
@@ -65,7 +67,7 @@ export function EventForm({ title, back, initial, canRepeat = true, onSave }: Ev
     <Frame
       title={title}
       back={back}
-      error={error}
+      error={error ?? warning ?? null}
       primary={
         <PrimaryButton type="submit" form="event" busy={busy}>
           Salva evento

@@ -7,7 +7,7 @@ import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
 import { addDays, today } from '../../lib/dates.ts'
 import { CATEGORIES, type CategoryId } from './categories.ts'
-import type { ExpenseInput } from './expenses.ts'
+import { nameOf, type ExpenseInput } from './expenses.ts'
 import { formatCents, isEqualSplit, parseCents, splitEqually, toField, type Share } from './money.ts'
 
 type ExpenseFormProps = {
@@ -15,15 +15,30 @@ type ExpenseFormProps = {
   back: string
   /** Zero is an amount still to write. */
   initial: { title: string; amountCents: number; category: CategoryId; paidBy: string; date: string; shares: Share[] }
+  /** Why the form started again, until something else goes wrong. */
+  warning?: string | null
   onSave: (input: ExpenseInput) => Promise<void>
 }
+
+/** The avatar of somebody whose color is not known. */
+const UNKNOWN_COLOR = '#222222'
 
 const toFields = (shares: Share[]) => Object.fromEntries(shares.map(({ memberId, cents }) => [memberId, toField(cents)]))
 
 /** How much, what, who paid, when, for whom. The server checks the answers. */
-export function ExpenseForm({ title, back, initial, onSave }: ExpenseFormProps) {
-  const { family, members } = useMe()
+export function ExpenseForm({ title, back, initial, warning, onSave }: ExpenseFormProps) {
+  const me = useMe()
+  const { family, members } = me
   const { busy, error, run } = useAction()
+
+  const wasIn = [...new Set([...initial.shares.map(({ memberId }) => memberId), initial.paidBy])]
+  const people = [
+    // Who was removed stays in the expenses they were already in.
+    ...members.filter(({ id, removed }) => !removed || wasIn.includes(id)),
+    // So does who joined after this phone last read the family: they are the last to arrive.
+    ...wasIn.filter((id) => !members.some((member) => member.id === id)).map((id) => ({ id, name: nameOf(id, me), color: UNKNOWN_COLOR })),
+  ]
+
   const [amount, setAmount] = useState(initial.amountCents === 0 ? '' : toField(initial.amountCents))
   const [name, setName] = useState(initial.title)
   const [category, setCategory] = useState(initial.category)
@@ -31,7 +46,7 @@ export function ExpenseForm({ title, back, initial, onSave }: ExpenseFormProps) 
   const [date, setDate] = useState(initial.date)
   const [choosing, setChoosing] = useState(false)
   const [who, setWho] = useState(initial.shares.map(({ memberId }) => memberId))
-  const [equal, setEqual] = useState(() => isEqualSplit(initial.amountCents, initial.shares, members.map(({ id }) => id)))
+  const [equal, setEqual] = useState(() => isEqualSplit(initial.amountCents, initial.shares, people.map(({ id }) => id)))
   /** What is written in the field of each member, when the shares are different. */
   const [parts, setParts] = useState<Record<string, string>>(() => toFields(initial.shares))
 
@@ -42,9 +57,6 @@ export function ExpenseForm({ title, back, initial, onSave }: ExpenseFormProps) 
   ]
   const preset = choosing ? undefined : presets.find(({ value }) => value === date)
 
-  // Who was removed stays in the expenses they were already in.
-  const wasIn = (id: string) => id === initial.paidBy || initial.shares.some(({ memberId }) => memberId === id)
-  const people = members.filter(({ id, removed }) => !removed || wasIn(id))
   const chosen = people.filter(({ id }) => who.includes(id))
   const toggle = (id: string) => setWho((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]))
 
@@ -72,7 +84,7 @@ export function ExpenseForm({ title, back, initial, onSave }: ExpenseFormProps) 
     <Frame
       title={title}
       back={back}
-      error={error}
+      error={error ?? warning ?? null}
       primary={
         <PrimaryButton type="submit" form="expense" busy={busy}>
           Salva spesa

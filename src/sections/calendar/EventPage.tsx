@@ -5,7 +5,8 @@ import { navigate } from '../../app/router.tsx'
 import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
 import { useApi } from '../../app/useApi.ts'
-import { api, ApiError } from '../../lib/api.ts'
+import { useChange } from '../../app/useChange.ts'
+import { apiDelete, ApiError } from '../../lib/api.ts'
 import { longDate } from '../../lib/dates.ts'
 import { errorMessage } from '../../lib/messages.ts'
 import { EventForm } from './EventForm.tsx'
@@ -50,11 +51,11 @@ export function EventPage({ id, day, segments }: Props & { segments: string[] })
     case '':
       return <Details event={event} day={day} />
     case 'modifica':
-      return event.repeat ? <WhichToChange event={event} day={day} /> : <ChangeAll event={event} day={day} />
+      return event.repeat ? <WhichToChange event={event} day={day} /> : <Change event={event} day={day} />
     case 'modifica/questa':
-      return event.repeat ? <ChangeOne event={event} day={day} /> : <NotFound />
+      return event.repeat ? <Change event={event} day={day} onlyThis /> : <NotFound />
     case 'modifica/tutte':
-      return event.repeat ? <ChangeAll event={event} day={day} /> : <NotFound />
+      return event.repeat ? <Change event={event} day={day} /> : <NotFound />
     case 'elimina':
       return <Delete event={event} day={day} />
     default:
@@ -106,43 +107,38 @@ function WhichToChange({ event, day }: EventProps) {
   )
 }
 
-function ChangeOne({ event, day }: EventProps) {
-  const path = occurrencePath(event.id, day)
+/** The form for every occurrence, or for `onlyThis` one, which then leaves its series. */
+function Change({ event: opened, day, onlyThis = false }: EventProps & { onlyThis?: boolean }) {
+  const all = `/events/${opened.id}`
+  const one = `${all}/occurrences/${day}`
+  const { current: event, warning, save } = useChange(opened, onlyThis ? one : all)
+  // Somebody may have moved the event in the meantime, or stopped the series.
+  const path = occurrencePath(event.id, event.repeat ? day : event.date)
+  const leavesSeries = onlyThis && event.repeat !== null
   return (
     <EventForm
-      title="Modifica evento"
-      back={`${path}/modifica`}
-      canRepeat={false}
-      initial={{ ...event, date: day, repeat: null, repeatUntil: null }}
-      onSave={async (body) => {
-        await api(`/events/${event.id}/occurrences/${day}`, { method: 'PUT', body })
-        navigate(dayPath(body.date), { replace: true })
-      }}
-    />
-  )
-}
-
-function ChangeAll({ event, day }: EventProps) {
-  const path = occurrencePath(event.id, day)
-  return (
-    <EventForm
+      key={event.version}
       title="Modifica evento"
       back={event.repeat ? `${path}/modifica` : path}
-      initial={event}
+      canRepeat={!leavesSeries}
+      warning={warning}
+      initial={leavesSeries ? { ...event, date: day, repeat: null, repeatUntil: null } : event}
       onSave={async (body) => {
-        await api(`/events/${event.id}`, { method: 'PUT', body })
+        await save(body, leavesSeries ? one : all)
         // The first day of a series may be months ago: only a new one is worth showing.
-        navigate(dayPath(body.date === event.date ? day : body.date), { replace: true })
+        const isSameSeries = !leavesSeries && event.repeat !== null && body.date === event.date
+        navigate(dayPath(isSameSeries ? day : body.date), { replace: true })
       }}
     />
   )
 }
 
 function Delete({ event, day }: EventProps) {
+  const { family } = useMe()
   const { busy, error, run } = useAction()
   const remove = (path: string) =>
     void run(async () => {
-      await api(path, { method: 'DELETE' })
+      await apiDelete(path, family.id)
       navigate(dayPath(day), { replace: true })
     })
   const all = () => remove(`/events/${event.id}`)

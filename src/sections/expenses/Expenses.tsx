@@ -19,6 +19,9 @@ export function Expenses({ segments }: { segments: string[] }) {
   if (first === 'salda' && second !== undefined && third !== undefined && rest.length === 0) {
     return <SettleUp key={`${second} ${third}`} from={second} to={third} />
   }
-  if (first === 'spesa' && second !== undefined && rest.length === 0) return <ExpensePage key={second} id={second} page={third} />
+  if (first === 'spesa' && second !== undefined && rest.length === 0) {
+    // The form has its own key, so that the expense is read again when it opens.
+    return <ExpensePage key={`${second} ${third === 'modifica'}`} id={second} page={third} />
+  }
   return <NotFound />
 }

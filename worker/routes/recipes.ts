@@ -1,10 +1,12 @@
 import { Hono, type Context } from 'hono'
 import { MAX_INGREDIENTS, MAX_SERVINGS, MAX_STEPS, MAX_TITLE } from '../../src/sections/recipes/limits.ts'
+import { MAX_NAME, MAX_QTY } from '../../src/sections/shopping/limits.ts'
 import type { SessionEnv } from '../env.ts'
-import { addItems, MAX_NAME, MAX_QTY, readItem, readText } from '../items.ts'
+import { addItems, readItem, readText } from '../items.ts'
 import { apiError } from '../lib/errors.ts'
 import { readBody } from '../lib/input.ts'
 import { isId } from '../lib/money-input.ts'
+import { readBasis } from '../lib/version.ts'
 import { deleteRecipe, listRecipes, loadRecipe, saveRecipe, type RecipeInput } from '../recipes.ts'
 import { requireSameFamily } from '../session.ts'
 
@@ -57,9 +59,11 @@ recipes.post('/', async (c) => {
 })
 
 recipes.put('/:id', async (c) => {
-  const input = readRecipe(await readBody(c))
+  const body = await readBody(c)
+  const input = readRecipe(body)
+  const basis = readBasis(body)
   const { id } = await loadRecipe(c.env.DB, c.get('familyId'), c.req.param('id'))
-  await saveRecipe(c.env.DB, author(c), id, input)
+  await saveRecipe(c.env.DB, author(c), id, input, basis)
   return c.body(null, 204)
 })
 

@@ -4,7 +4,8 @@ import { navigate } from '../../app/router.tsx'
 import { useMe } from '../../app/session.tsx'
 import { useAction } from '../../app/useAction.ts'
 import { useApi } from '../../app/useApi.ts'
-import { api } from '../../lib/api.ts'
+import { useChange } from '../../app/useChange.ts'
+import { apiDelete } from '../../lib/api.ts'
 import { RecipeForm } from './RecipeForm.tsx'
 import { recipePath, type Recipe } from './recipes.ts'
 import { ToList } from './ToList.tsx'
@@ -16,7 +17,7 @@ export function RecipePage({ id, page }: { id: string; page: string | undefined 
   if (!recipe) return <Waiting title="Ricetta" back="/ricette" error={error} reload={reload} />
 
   if (page === undefined) return <Details recipe={recipe} />
-  if (page === 'modifica') return <Change recipe={recipe} onSaved={reload} />
+  if (page === 'modifica') return <Change recipe={recipe} />
   if (page === 'elimina') return <Delete recipe={recipe} />
   if (page === 'spesa' && recipe.ingredients.length > 0) return <ToList recipe={recipe} />
   return <NotFound />
@@ -69,17 +70,18 @@ function Details({ recipe }: Props) {
   )
 }
 
-function Change({ recipe, onSaved }: Props & { onSaved: () => void }) {
-  const { family } = useMe()
+function Change({ recipe: opened }: Props) {
+  const { current: recipe, warning, save } = useChange(opened, `/recipes/${opened.id}`)
   const path = recipePath(recipe.id)
   return (
     <RecipeForm
+      key={recipe.version}
+      warning={warning}
       title="Modifica ricetta"
       back={path}
       initial={recipe}
       onSave={async (body) => {
-        await api(`/recipes/${recipe.id}`, { method: 'PUT', body, family: family.id })
-        onSaved()
+        await save(body)
         navigate(path, { replace: true })
       }}
     />
@@ -91,7 +93,7 @@ function Delete({ recipe }: Props) {
   const { busy, error, run } = useAction()
   const remove = () =>
     void run(async () => {
-      await api(`/recipes/${recipe.id}`, { method: 'DELETE', family: family.id })
+      await apiDelete(`/recipes/${recipe.id}`, family.id)
       navigate('/ricette', { replace: true })
     })
 

@@ -4,6 +4,7 @@ import { Frame, PrimaryButton } from '../../app/Frame.tsx'
 import { ApiError } from '../../lib/api.ts'
 import { errorMessage } from '../../lib/messages.ts'
 import { AISLES, type AisleId } from './aisles.ts'
+import { MAX_NAME, MAX_QTY } from './limits.ts'
 import { problemMessage } from './problem.ts'
 import { useShoppingList } from './ShoppingProvider.tsx'
 
@@ -52,8 +53,8 @@ export function AddItem() {
       }
     >
       <form id="add-item" ref={form} onSubmit={submit}>
-        <Field label="Prodotto" name="name" maxLength={80} />
-        <Field label="Quantità (facoltativa)" name="qty" maxLength={30} />
+        <Field label="Prodotto" name="name" maxLength={MAX_NAME} />
+        <Field label="Quantità (facoltativa)" name="qty" maxLength={MAX_QTY} />
         <fieldset className="field aisles">
           <legend>Reparto (facoltativo)</legend>
           <div className="chips">

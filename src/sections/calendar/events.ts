@@ -15,7 +15,7 @@ export type Occurrence = {
   memberIds: string[]
 }
 
-/** What `POST` and `PUT` on `/events` take. */
+/** What `POST` and, with a version, `PUT` on `/events` take. */
 export type EventInput = {
   title: string
   /** The first day, when the event repeats. */
@@ -26,7 +26,11 @@ export type EventInput = {
   memberIds: string[]
 }
 
-export type CalendarEvent = EventInput & { id: string }
+export type CalendarEvent = EventInput & {
+  id: string
+  /** Grows at every change (src/app/useChange.ts), except those of a single occurrence. */
+  version: number
+}
 
 const REFRESH_MS = 60_000
 

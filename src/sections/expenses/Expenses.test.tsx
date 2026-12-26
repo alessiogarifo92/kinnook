@@ -12,7 +12,7 @@ afterEach(() => vi.useRealTimers())
 
 const equal = {
   id: 'x1', kind: 'expense', title: 'Supermercato', amountCents: 6231, category: 'groceries', paidBy: 'm2', date: '2026-12-26',
-  shares: [{ memberId: 'm1', cents: 3116 }, { memberId: 'm2', cents: 3115 }],
+  shares: [{ memberId: 'm1', cents: 3116 }, { memberId: 'm2', cents: 3115 }], version: 3,
 }
 // Anna (m3) was removed, but she is still in it.
 const custom = {
@@ -64,6 +64,13 @@ const pressed = (name: string) => group(name).getAllByRole('button', { pressed: 
 const tapIn = (name: string, option: string) => fireEvent.click(group(name).getByRole('button', { name: option }))
 const sent = (calls: Awaited<ReturnType<typeof open>>, method: string) => calls.filter(({ route }) => route.startsWith(method))
 const path = () => window.location.pathname
+/** Tapping "Modifica" reads the expense again before the form is there. */
+const openForm = async () => {
+  tap('Modifica')
+  await screen.findByRole('button', { name: 'Salva spesa' })
+}
+const headersOf = (fetch: { mock: { calls: unknown[][] } }, route: string) =>
+  fetch.mock.calls.filter(([url]) => url === `/api${route}`).map(([, init]) => (init as RequestInit).headers)
 
 describe('overview', () => {
   it('says what the member owes, and lists expenses and payments', async () => {
@@ -142,6 +149,17 @@ describe('overview', () => {
     answer = even
     await act(async () => void fireEvent(document, new Event('visibilitychange')))
     expect(await screen.findByText('Sei in pari')).toBeTruthy()
+  })
+
+  it('is not read every minute: the balances go through all the expenses', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: new Date('2026-12-26T09:00:00Z') })
+    const calls = await open('/conti')
+    await act(async () => void vi.advanceTimersByTime(10 * 60_000))
+    expect(sent(calls, BALANCES)).toHaveLength(1)
+    // Both together, so that the list never shows an expense that the balances do not have.
+    expect(sent(calls, LIST)).toHaveLength(1)
+    await act(async () => void fireEvent(document, new Event('visibilitychange')))
+    expect([sent(calls, BALANCES), sent(calls, LIST)].map(({ length }) => length)).toEqual([2, 2])
   })
 
   it.each(['/conti/altro', '/conti/spesa', '/conti/spesa/x1/altro', '/conti/salda/m1', '/conti/nuova/altro', '/conti/saldi/altro'])(
@@ -246,6 +264,7 @@ describe('new expense', () => {
     ['invalid_expense_title', /Scrivi che cosa/],
     ['invalid_shares', /Le parti/],
     ['no_members', /almeno una persona/],
+    ['expense_already_saved', /già stata salvata.*qualcuno l’ha cambiata/],
   ])('explains %s and keeps what was typed', async (code, message) => {
     await start({ 'POST /expenses': failure(400, code) })
     type('Che cosa', 'Pane')
@@ -278,7 +297,7 @@ describe('expense page', () => {
 
   it('changes an equal split, which stays equal with another amount', async () => {
     const calls = await open('/conti/spesa/x1', { 'PUT /expenses/x1': noContent })
-    tap('Modifica')
+    await openForm()
     expect(title()).toBe('Modifica spesa')
     expect([value('Quanto (€)'), value('Che cosa')]).toEqual(['62,31', 'Supermercato'])
     expect([pressed('Categoria'), pressed('Chi ha pagato'), pressed('Come si divide')]).toEqual([
@@ -293,6 +312,7 @@ describe('expense page', () => {
         body: {
           title: 'Supermercato', amountCents: 100000, category: 'groceries', paidBy: 'm2', date: '2026-12-26',
           shares: [{ memberId: 'm1', cents: 50000 }, { memberId: 'm2', cents: 50000 }],
+          version: 3, saveId: expect.stringMatching(/^[\w-]{36}$/),
         },
       },
     ])
@@ -308,6 +328,84 @@ describe('expense page', () => {
     tap('Salva spesa')
     await vi.waitFor(() => expect(sent(calls, 'PUT')).toHaveLength(1))
     expect(sent(calls, 'PUT')[0]!.body).toMatchObject({ title: 'Gas', paidBy: 'm3', shares: custom.shares })
+  })
+
+  it('opens the form on the expense as it is now', async () => {
+    let saved: object = equal
+    await open('/conti/spesa/x1', { 'GET /expenses/x1': () => Response.json(saved) })
+    saved = { ...equal, title: 'Pescheria', version: 4 }
+    await openForm()
+    expect(value('Che cosa')).toBe('Pescheria')
+  })
+
+  it('says that somebody else changed it, and starts again from there', async () => {
+    let saved: object = equal
+    let answer = failure(409, 'expense_changed')
+    const calls = await open('/conti/spesa/x1/modifica', { 'GET /expenses/x1': () => Response.json(saved), 'PUT /expenses/x1': () => answer() })
+    type('Che cosa', 'Pane')
+    saved = { ...equal, title: 'Pescheria', version: 4 }
+    tap('Salva spesa')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/qualcuno ha cambiato questa spesa.*non è stata salvata/)
+    expect(value('Che cosa')).toBe('Pescheria')
+    expect(path()).toBe('/conti/spesa/x1/modifica')
+
+    answer = noContent
+    type('Che cosa', 'Pane e pesce')
+    tap('Salva spesa')
+    await vi.waitFor(() => expect(path()).toBe('/conti'))
+    expect(sent(calls, 'PUT').map(({ body }) => body)).toMatchObject([{ title: 'Pane', version: 3 }, { title: 'Pane e pesce', version: 4 }])
+  })
+
+  it('keeps what was typed when the expense as it is now cannot be read', async () => {
+    let answer: () => Response | Promise<Response> = () => Response.json(equal)
+    await open('/conti/spesa/x1/modifica', { 'GET /expenses/x1': () => answer(), 'PUT /expenses/x1': failure(409, 'expense_changed') })
+    type('Che cosa', 'Pane')
+    answer = offline
+    tap('Salva spesa')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/senza connessione/)
+    expect(value('Che cosa')).toBe('Pane')
+    answer = failure(404, 'expense_not_found')
+    tap('Salva spesa')
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/non c’è più/))
+    expect(value('Che cosa')).toBe('Pane')
+  })
+
+  it('is the same form when the answer was lost', async () => {
+    const calls = await open('/conti/spesa/x1/modifica', { 'PUT /expenses/x1': offline })
+    tap('Salva spesa')
+    await screen.findByRole('alert')
+    tap('Salva spesa')
+    await vi.waitFor(() => expect(sent(calls, 'PUT')).toHaveLength(2))
+    expect(sent(calls, 'PUT')[1]!.body).toEqual(sent(calls, 'PUT')[0]!.body)
+  })
+
+  it('keeps somebody this phone does not know yet', async () => {
+    const shares = [{ memberId: 'm1', cents: 1000 }, { memberId: 'm7', cents: 1000 }, { memberId: 'm8', cents: 1000 }]
+    const calls = await open('/conti/spesa/x2/modifica', {
+      'GET /expenses/x2': { ...custom, paidBy: 'm8', shares }, 'PUT /expenses/x2': noContent,
+    })
+    expect(pressed('Per chi')).toEqual(['MMarta', 'QQualcuno', 'QQualcuno'])
+    expect([pressed('Chi ha pagato'), pressed('Come si divide')]).toEqual([['QQualcuno'], ['In parti uguali']])
+    type('Quanto (€)', '31')
+    tap('Salva spesa')
+    await vi.waitFor(() => expect(sent(calls, 'PUT')).toHaveLength(1))
+    expect(sent(calls, 'PUT')[0]!.body).toMatchObject({
+      paidBy: 'm8', shares: [{ memberId: 'm1', cents: 1034 }, { memberId: 'm7', cents: 1033 }, { memberId: 'm8', cents: 1033 }],
+    })
+  })
+
+  it.each([['x1', 'Sì, elimina'], ['x3', 'Sì, annulla']])('%s counts as deleted when it is gone already', async (id, button) => {
+    await open(`/conti/spesa/${id}/elimina`, { [`DELETE /expenses/${id}`]: failure(404, 'expense_not_found') })
+    tap(button)
+    await vi.waitFor(() => expect(path()).toBe('/conti'))
+  })
+
+  it('says when it could not be deleted', async () => {
+    // A 404 that is not about the expense.
+    await open('/conti/spesa/x1/elimina', { 'DELETE /expenses/x1': failure(404, 'not_found') })
+    tap('Sì, elimina')
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(path()).toBe('/conti/spesa/x1/elimina')
   })
 
   it('deletes after a confirmation', async () => {
@@ -413,6 +511,21 @@ describe('a window left open on another family', () => {
     await vi.waitFor(() => expect(path()).toBe('/conti'))
     const headers = expect.objectContaining({ 'X-Family-Id': 'f1' })
     expect(fetch).toHaveBeenCalledWith(`/api${route}`, expect.objectContaining({ method, headers }))
+  })
+
+  it.each([
+    ['/conti', ['/expenses', '/balances']],
+    ['/conti/saldi', ['/balances']],
+    ['/conti/spesa/x1', ['/expenses/x1']],
+  ])('%s says it also when it reads', async (address, routes) => {
+    const real = vi.fn()
+    const calls = stubApi({ 'GET /me': me, [LIST]: { expenses: [equal], next: null }, [BALANCES]: owing, 'GET /expenses/x1': equal })
+    const answer = globalThis.fetch
+    vi.stubGlobal('fetch', (...args: Parameters<typeof fetch>) => (real(...args), answer(...args)))
+    window.history.replaceState(null, '', address)
+    render(<App />)
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(routes.length))
+    for (const route of routes) expect(headersOf(real, route)).toEqual([{ 'X-Family-Id': 'f1' }])
   })
 
   it('starts over with the family of the phone when a change is refused', async () => {
