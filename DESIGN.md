@@ -1,5 +1,7 @@
 # Design: fridge board (draft A) + lane calendar (from draft B)
 
+> **Reopened 2026-12-26:** the owner found the look below too generic. New drafts E, F, G in `docs/design/` await the owner's pick. Do not build UI until this note is replaced by the chosen direction.
+
 Mockups: `docs/design/` (A and B direction, D other screens in the final style). UI language: Italian. Mobile first (390px).
 
 ## Tokens
