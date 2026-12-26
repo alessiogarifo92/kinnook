@@ -1,6 +1,15 @@
 import { Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
 import type { AppEnv } from './env.ts'
+import { families } from './routes/families.ts'
 import { health } from './routes/health.ts'
+import { invites } from './routes/invites.ts'
+import { join } from './routes/join.ts'
+import { logout } from './routes/logout.ts'
+import { me } from './routes/me.ts'
+import { members } from './routes/members.ts'
+import { recovery } from './routes/recovery.ts'
+import { requireSameOrigin, requireSession } from './session.ts'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
@@ -8,13 +17,25 @@ app.use(async (c, next) => {
   await next()
   c.header('Cache-Control', 'no-store')
 })
+app.use(requireSameOrigin)
 
-// One module per resource in ./routes, mounted here.
+// One module per resource in ./routes, mounted here. Public routes: only what works without a session.
 app.route('/health', health)
+app.route('/families', families)
+app.route('/join', join)
+app.route('/recovery', recovery)
+
+// Everything mounted below this line needs a session.
+app.use(requireSession)
+app.route('/me', me)
+app.route('/logout', logout)
+app.route('/invites', invites)
+app.route('/members', members)
 
 // Every error is `{ "error": "<code>" }` with a matching status; the client reads it in src/lib/api.ts.
 app.notFound((c) => c.json({ error: 'not_found' }, 404))
 app.onError((error, c) => {
+  if (error instanceof HTTPException) return c.json({ error: error.message }, error.status)
   console.error(error)
   return c.json({ error: 'internal_error' }, 500)
 })

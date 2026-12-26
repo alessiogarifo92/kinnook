@@ -25,10 +25,13 @@ All tables except `families` carry `family_id`; ids are random strings; times ar
 - expense_shares(family_id, expense_id, member_id, cents)  -- sum equals amount_cents
 - recipes(id, family_id, title, servings, steps, created_by, deleted_at)
 - ingredients(family_id, recipe_id, position, name, qty)
+- rate_limits(key_hash, attempts, window_ends_at)  -- no family: hash of bucket and client IP
 
 ## API
 JSON under `/api`, session cookie, family id always taken from the session, never from the request.
-`POST /families`, `POST /invites`, `POST /join`, `GET /me`, CRUD on `/items`, `/events`, `/expenses`,
+Without a session: `POST /families` and `POST /recovery`, `/recovery/link` (setup secret), `POST /join/preview` (reads an
+invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (with `memberId`: a re-join link),
+`DELETE /members/:id`, `POST /logout`, CRUD on `/items`, `/events`, `/expenses`,
 `/recipes`, `GET /balances`, `POST /recipes/:id/to-list`, `GET /ics/:token`.
 
 ## Security
@@ -36,7 +39,8 @@ JSON under `/api`, session cookie, family id always taken from the session, neve
 - Invite token travels in the URL fragment so it does not reach server logs.
 - Cookie: HttpOnly, Secure, SameSite=Lax; state-changing requests check `Origin`.
 - `POST /families` is public: protect it with a setup secret (Worker secret) so strangers cannot create families.
-- A removed member's sessions are deleted. Rate-limit `join`.
+- A removed member's sessions are deleted. Per client and 15 minutes: 30 `join` calls, 10 setup-secret checks.
+- Only the recovery routes take a family id from the request: the setup secret belongs to who runs the installation.
 - ICS URL is a secret; it can be regenerated.
 
 ## iPhone caveat

@@ -44,7 +44,7 @@ it('creates every table of the data model', async () => {
   ).all<{ name: string }>()
   expect(results.map((r) => r.name)).toEqual([
     'event_exceptions', 'event_members', 'events', 'expense_shares', 'expenses', 'families', 'ingredients', 'invites',
-    'items', 'members', 'recipes', 'sessions',
+    'items', 'members', 'rate_limits', 'recipes', 'sessions',
   ])
 })
 

@@ -1,0 +1,4 @@
+# Copy to .dev.vars (never committed) for local development.
+# Creating a family and recovering access ask for this secret. Without it both are refused.
+# For a deployed Worker use a long random value (`openssl rand -base64 32`) and `wrangler secret put SETUP_SECRET`.
+SETUP_SECRET=choose-your-own

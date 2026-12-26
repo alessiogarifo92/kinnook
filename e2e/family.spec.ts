@@ -1,0 +1,133 @@
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { signIn, useOwnAddress } from './helpers.ts'
+
+// Screenshots for the manual check.
+const shot = (page: Page, testInfo: TestInfo, name: string) =>
+  page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}.png` })
+const title = (page: Page) => page.getByRole('heading', { level: 1 })
+
+test('create a family, invite, join from another phone', async ({ page, browser, baseURL }, testInfo) => {
+  await useOwnAddress(page.context())
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Ho un invito' })).toBeVisible()
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await shot(page, testInfo, 'benvenuto')
+
+  await page.getByRole('button', { name: 'Crea una famiglia' }).tap()
+  await page.getByLabel('Nome della famiglia').fill('Rossi')
+  await page.getByLabel('Il tuo nome').fill('Marta')
+  await page.getByLabel('Codice di attivazione').fill('sbagliato')
+  await page.getByRole('button', { name: 'Crea famiglia' }).tap()
+  await expect(page.getByRole('alert')).toHaveText('Il codice di attivazione non è giusto.')
+  await shot(page, testInfo, 'nuova-famiglia')
+  await page.getByLabel('Codice di attivazione').fill(process.env.SETUP_SECRET!)
+  await page.getByRole('button', { name: 'Crea famiglia' }).tap()
+
+  await expect(title(page)).toHaveText('Famiglia')
+  // The cookie survives a reload, on http://localhost too.
+  await page.reload()
+  await page.getByRole('button', { name: 'Aggiungi persona' }).tap()
+  const link = await page.getByLabel('Link di invito').inputValue()
+  expect(link).toMatch(new RegExp(`^${baseURL}/entra#[\\w-]{43}$`))
+  await shot(page, testInfo, 'invito')
+
+  const other = await browser.newContext(testInfo.project.use)
+  await useOwnAddress(other)
+  const phone = await other.newPage()
+  const requests: string[] = []
+  phone.on('request', (request) => requests.push(request.url()))
+  await phone.goto(link)
+  await expect(phone.getByRole('heading', { name: 'Ti invita la famiglia Rossi' })).toBeVisible()
+  await expect(phone.getByRole('heading', { name: 'Prima installa, poi incolla' })).toBeVisible()
+  // The token stays in the fragment: no address sent to the server contains it.
+  expect(requests.filter((url) => new URL(url).pathname + new URL(url).search).join()).not.toContain(link.split('#')[1]!)
+  await shot(phone, testInfo, 'entra-dal-link')
+
+  // Opening the page did not consume the invite.
+  await phone.reload()
+  await phone.getByLabel('Il tuo nome').fill('Luca')
+  await phone.getByRole('button', { name: 'Entra in famiglia' }).tap()
+  await expect(title(phone)).toHaveText('Oggi')
+  await phone.getByRole('link', { name: 'La tua famiglia' }).tap()
+  await expect(phone.getByRole('listitem')).toHaveText(['MMarta', 'LLucaTu'])
+
+  await phone.goto(link)
+  await expect(phone.getByRole('alert')).toContainText('già stato usato')
+  await shot(phone, testInfo, 'entra-link-usato')
+
+  // Marta sees Luca and removes him: his phone is logged out.
+  await page.goto('/famiglia')
+  await shot(page, testInfo, 'famiglia')
+  await page.getByRole('link', { name: 'Luca' }).tap()
+  await shot(page, testInfo, 'persona')
+  await page.getByRole('button', { name: 'Togli dalla famiglia' }).tap()
+  await shot(page, testInfo, 'togli-conferma')
+  await page.getByRole('button', { name: 'Sì, togli Luca' }).tap()
+  await expect(page.getByRole('listitem')).toHaveText(['MMartaTu'])
+  await phone.goto('/')
+  await expect(phone.getByRole('button', { name: 'Ho un invito' })).toBeVisible()
+  await other.close()
+})
+
+test('come back with a pasted re-join link and log out the other phone', async ({ page, browser }, testInfo) => {
+  await signIn(page)
+  await page.goto('/famiglia')
+  await page.getByRole('link', { name: 'Marta' }).tap()
+  await page.getByRole('button', { name: 'Crea link per rientrare' }).tap()
+  const link = await page.getByLabel('Link di invito').inputValue()
+
+  const other = await browser.newContext(testInfo.project.use)
+  await useOwnAddress(other)
+  const phone = await other.newPage()
+  await phone.goto('/')
+  await phone.getByRole('button', { name: 'Ho un invito' }).tap()
+  await shot(phone, testInfo, 'entra')
+  await phone.getByLabel('Link di invito').fill(`Entra nella nostra famiglia su Kinnook: ${link}`)
+  await phone.getByLabel('Disconnetti gli altri miei telefoni').check()
+  await shot(phone, testInfo, 'entra-rientro')
+  await phone.getByRole('button', { name: 'Entra come Marta' }).tap()
+  await expect(title(phone)).toHaveText('Oggi')
+
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Ho un invito' })).toBeVisible()
+
+  // Log out of the last phone, then recover with the setup secret.
+  await phone.goto('/famiglia')
+  await phone.getByRole('button', { name: 'Esci da questo telefono' }).tap()
+  await shot(phone, testInfo, 'esci-conferma')
+  await phone.getByRole('button', { name: 'Sì, esci' }).tap()
+  await phone.getByRole('button', { name: 'Nessuno riesce più a entrare?' }).tap()
+  await phone.getByLabel('Codice di attivazione').fill(process.env.SETUP_SECRET!)
+  await shot(phone, testInfo, 'recupero')
+  await phone.getByRole('button', { name: 'Continua' }).tap()
+  // The local database keeps the families of earlier runs: the newest Marta is not necessarily the last one.
+  await phone.getByRole('button', { name: 'Marta' }).first().tap()
+  await phone.getByRole('button', { name: 'Crea link per rientrare' }).tap()
+  await phone.getByRole('button', { name: 'Entra su questo telefono' }).tap()
+  await phone.getByRole('button', { name: 'Entra come Marta' }).tap()
+  await expect(title(phone)).toHaveText('Oggi')
+  await other.close()
+})
+
+test('a missing connection is explained', async ({ page }, testInfo) => {
+  await page.route('**/api/me', (route) => route.abort('internetdisconnected'))
+  await page.goto('/spesa')
+  await expect(page.getByRole('alert')).toContainText('senza connessione')
+  await shot(page, testInfo, 'senza-connessione')
+  await page.unroute('**/api/me')
+  await page.getByRole('button', { name: 'Riprova' }).tap()
+  await expect(page.getByRole('button', { name: 'Ho un invito' })).toBeVisible()
+})
+
+test('the public screens fit a 320px phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  for (const path of ['/', '/crea-famiglia', '/entra', '/recupero']) {
+    await page.goto(path)
+    const button = page.locator('.primary')
+    await expect(button).toBeVisible()
+    const box = (await button.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(568)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    expect(await page.locator('.sheet-content').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  }
+})

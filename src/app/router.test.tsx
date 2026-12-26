@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { Link, navigate, usePath } from './router.tsx'
+import { Link, navigate, useHash, usePath } from './router.tsx'
 
 function Path() {
   return <output>{usePath()}</output>
@@ -43,3 +43,23 @@ it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }
     expect(path()).toBe('/')
   },
 )
+
+it('follows the fragment, also when the browser changes only that', async () => {
+  function Hash() {
+    return <output>{useHash()}</output>
+  }
+  render(<Hash />)
+  act(() => navigate('/entra#uno'))
+  expect(path()).toBe('uno')
+  act(() => navigate('/entra'))
+  expect(path()).toBe('')
+  window.location.hash = 'due'
+  await vi.waitFor(() => expect(path()).toBe('due'))
+})
+
+it('replaces the current history entry when asked', () => {
+  const before = window.history.length
+  navigate('/conti', { replace: true })
+  expect(window.location.pathname).toBe('/conti')
+  expect(window.history.length).toBe(before)
+})

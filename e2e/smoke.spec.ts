@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { signIn } from './helpers.ts'
 
 const sections = [
   { path: '/', label: 'Oggi', color: '#33415c' },
@@ -13,6 +14,7 @@ test('the tab bar opens every section', async ({ page }, testInfo) => {
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()))
   page.on('pageerror', (error) => problems.push(error.message))
 
+  await signIn(page)
   await page.goto('/')
   for (const { path, label, color } of sections) {
     await page.getByRole('link', { name: label }).tap()
@@ -29,14 +31,17 @@ test('the tab bar opens every section', async ({ page }, testInfo) => {
 })
 
 test('a section address opens directly', async ({ page }) => {
+  await signIn(page)
   await page.goto('/ricette')
   await expect(page.getByRole('link', { name: 'Ricette' })).toHaveAttribute('aria-current', 'page')
 })
 
 for (const width of [320, 390]) {
   test(`the frame fits a ${width}px screen`, async ({ page }) => {
+    await signIn(page)
     await page.setViewportSize({ width, height: 568 })
     await page.goto('/pagina-inesistente')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pagina non trovata')
 
     const overflow = await page.evaluate(() => {
       const { scrollWidth, scrollHeight } = document.documentElement

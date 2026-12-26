@@ -9,6 +9,7 @@ Run every command from the repository root.
 
 ```sh
 npm ci
+cp .dev.vars.example .dev.vars   # then choose your own SETUP_SECRET
 npm run dev        # applies the migrations, then serves app and API on http://localhost:5173
 ```
 
@@ -22,20 +23,33 @@ npm run dev        # applies the migrations, then serves app and API on http://l
 
 The smoke needs the browsers once: `npx playwright install chromium webkit`. Where only Chromium is available, use
 `PW_IPHONE_BROWSER=chromium npm run test:e2e`: the iPhone project then keeps its viewport but not the Safari engine.
-Screenshots land in `test-results/screens/`.
+Screenshots land in `test-results/screens/`. The browser tests use the `SETUP_SECRET` of `.dev.vars`, or a test value
+when there is none, so CI needs no repository secret.
 
 ## Layout
 
 - `worker/`: Cloudflare Worker (Hono), served under `/api`. One module per resource in `worker/routes/`, mounted in
   `worker/index.ts`. Errors are `{ "error": "<code>" }` with a matching status.
+- Access: routes mounted below `requireSession` in `worker/index.ts` read `c.get('familyId')` and `c.get('memberId')`,
+  which come from the session. Scope every query with them; never take a family id from the request.
 - `migrations/`: D1 schema. Add a new numbered file; never edit one that has been released.
 - `src/sections/<section>/`: one folder per section. Its screen receives the path parts after the section address.
 - `src/app/`: router, frame, tab bar, icons. Every screen is a `<Frame>` with one `<PrimaryButton>`.
+- `src/family/`: welcome, create, join, recovery and member screens. `useMe()` in `src/app/session.tsx` gives every
+  section the member, the family and all members; `src/app/Member.tsx` has the avatar and the chip that show them.
+- `src/app/Field.tsx`, `src/app/useAction.ts`, `src/styles/controls.css`: fields, button actions, rows and chips.
+- `src/lib/messages.ts`: the Italian text of every API error code.
 - `src/lib/api.ts`: the only way the app calls the API.
 - `src/styles/tokens.css`: the tokens of `DESIGN.md` as CSS variables.
 - Tests sit next to the code they cover; browser tests are in `e2e/`.
+- Test helpers: `createTwoFamilies()` in `worker/test/families.ts` for the cross-family test every module needs,
+  `stubApi()` in `src/test/api.ts` for screens, `signIn(page)` in `e2e/helpers.ts` for browser tests.
 
 ## Cloudflare environments
 
 `wrangler.jsonc` defines production (`kinnook`) and `preview` (`kinnook-preview`), each with its own D1 database.
 The all-zero database ids are placeholders until the databases exist. Nothing is deployed yet.
+
+Each environment needs the secret `SETUP_SECRET`, a long random value that whoever runs the installation keeps. It is
+asked to create a family and, at `/recupero`, to make a link for a member when no phone of the family is connected any
+more. Without it both are refused.

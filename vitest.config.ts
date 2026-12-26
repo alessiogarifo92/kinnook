@@ -21,7 +21,7 @@ export default defineConfig({
             remoteBindings: false,
             wrangler: { configPath: './wrangler.jsonc' },
             miniflare: {
-              bindings: { TEST_MIGRATIONS: await readD1Migrations('./migrations') },
+              bindings: { TEST_MIGRATIONS: await readD1Migrations('./migrations'), SETUP_SECRET: 'test-setup-secret' },
             },
           })),
         ],

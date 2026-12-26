@@ -1,0 +1,144 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { App } from '../app/App.tsx'
+import { failure, luca, me, offline, signedOut, stubApi } from '../test/api.ts'
+
+const token = 'a'.repeat(43)
+const newPerson = { family: 'Rossi', member: null }
+type Routes = Parameters<typeof stubApi>[0]
+
+let routes: Routes
+let calls: ReturnType<typeof stubApi>
+const redeems = () => calls.filter(({ route }) => route === 'POST /join')
+
+beforeEach(() => {
+  routes = { 'GET /me': signedOut, 'POST /join/preview': newPerson, 'POST /join': { ...me, member: luca } }
+  calls = stubApi(routes)
+})
+
+function open(hash = '') {
+  window.history.replaceState(null, '', `/entra${hash}`)
+  render(<App />)
+}
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+const tapJoin = (name = 'Entra in famiglia') => fireEvent.click(screen.getByRole('button', { name }))
+
+describe('from an opened link', () => {
+  it('shows the family and redeems only on the tap', async () => {
+    open(`#${token}`)
+    expect(await screen.findByRole('heading', { name: 'Ti invita la famiglia Rossi' })).toBeTruthy()
+    expect(screen.queryByLabelText('Link di invito')).toBeNull()
+    expect(redeems()).toEqual([])
+
+    type('Il tuo nome', 'Luca')
+    tapJoin()
+    expect(await screen.findByText('Sezione in arrivo')).toBeTruthy()
+    expect(redeems()).toEqual([{ route: 'POST /join', body: { token, name: 'Luca' } }])
+    expect(window.location.pathname + window.location.hash).toBe('/')
+  })
+
+  it.each([
+    [failure(410, 'invite_used'), /già stato usato/],
+    [failure(410, 'invite_expired'), /scaduto/],
+    [failure(404, 'invite_not_found'), /non è valido/],
+  ])('explains a link that cannot be used and lets paste another one', async (answer, message) => {
+    routes['POST /join/preview'] = answer
+    open(`#${token}`)
+    expect((await screen.findByRole('alert')).textContent).toMatch(message)
+
+    routes['POST /join/preview'] = newPerson
+    type('Link di invito', 'b'.repeat(43))
+    expect(await screen.findByRole('heading', { name: 'Ti invita la famiglia Rossi' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('explains a truncated link', async () => {
+    open('#abc')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/non è valido/)
+  })
+
+  it('can be checked again after a missing connection', async () => {
+    routes['POST /join/preview'] = offline
+    open(`#${token}`)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/senza connessione/)
+    routes['POST /join/preview'] = newPerson
+    fireEvent.click(screen.getByRole('button', { name: 'Riprova' }))
+    expect(await screen.findByRole('heading', { name: 'Ti invita la famiglia Rossi' })).toBeTruthy()
+  })
+
+  it('explains a link that someone else used in the meantime', async () => {
+    routes['POST /join'] = failure(410, 'invite_used')
+    open(`#${token}`)
+    await screen.findByRole('heading', { name: 'Ti invita la famiglia Rossi' })
+    tapJoin()
+    expect((await screen.findByRole('alert')).textContent).toMatch(/già stato usato/)
+  })
+})
+
+describe('from a pasted link', () => {
+  it('accepts the whole message', async () => {
+    open()
+    type('Link di invito', `Entra! ${window.location.origin}/entra#${token}`)
+    await screen.findByRole('heading', { name: 'Ti invita la famiglia Rossi' })
+    type('Il tuo nome', 'Luca')
+    tapJoin()
+    await screen.findByText('Sezione in arrivo')
+    expect(redeems()).toEqual([{ route: 'POST /join', body: { token, name: 'Luca' } }])
+  })
+
+  it('asks for the link before anything else', async () => {
+    open()
+    tapJoin()
+    expect((await screen.findByRole('alert')).textContent).toBe('Incolla prima il link di invito.')
+    type('Link di invito', 'ciao')
+    tapJoin()
+    expect(screen.getByRole('alert').textContent).toMatch(/non è valido/)
+    expect(calls.filter(({ route }) => route.startsWith('POST'))).toEqual([])
+  })
+})
+
+it('lets an existing member back in and offers to log out the other devices', async () => {
+  routes['POST /join/preview'] = { family: 'Rossi', member: { name: 'Luca', color: luca.color } }
+  open(`#${token}`)
+  await screen.findByRole('heading', { name: 'Rientra nella famiglia Rossi' })
+  expect(screen.queryByLabelText('Il tuo nome')).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Disconnetti gli altri miei telefoni' }))
+  tapJoin('Entra come Luca')
+  await screen.findByText('Sezione in arrivo')
+  expect(redeems()[0]!.body).toEqual({ token, logOutOthers: true })
+})
+
+it('warns a device that is already in a family', async () => {
+  routes['GET /me'] = me
+  open(`#${token}`)
+  expect(await screen.findByText(/sei già in famiglia/)).toBeTruthy()
+})
+
+describe('install first, then paste', () => {
+  const setDevice = (userAgent: string, standalone: boolean) => {
+    vi.stubGlobal('navigator', { userAgent, maxTouchPoints: 5, clipboard: { writeText: vi.fn(async () => {}) } })
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: standalone && query === '(display-mode: standalone)' }))
+  }
+
+  it('is said on an iPhone in the browser, with the link to copy', async () => {
+    setDevice('iPhone', false)
+    open(`#${token}`)
+    expect(screen.getByRole('heading', { name: 'Prima installa, poi incolla' })).toBeTruthy()
+    expect(screen.getByText(/Aggiungi alla schermata Home/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Copia link' }))
+    expect(await screen.findByText('Link copiato.')).toBeTruthy()
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/entra#${token}`)
+  })
+
+  it('is said on Android with its own words', () => {
+    setDevice('Android', false)
+    open(`#${token}`)
+    expect(screen.getByText(/Installa app/)).toBeTruthy()
+  })
+
+  it('is not said inside the installed app', () => {
+    setDevice('iPhone', true)
+    open()
+    expect(screen.queryByText(/installa/i)).toBeNull()
+  })
+})

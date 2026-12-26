@@ -13,6 +13,9 @@ export class ApiError extends Error {
 
 type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown }
 
+/** Fired on `window` when a call finds that the session has ended. `/me` answers for itself (src/app/session.tsx). */
+export const SIGNED_OUT = 'kinnook:signed-out'
+
 /** Calls `/api{path}` and returns the JSON answer; anything else is thrown as an ApiError. */
 export async function api<T>(path: string, { method = 'GET', body }: Options = {}): Promise<T> {
   let res: Response
@@ -33,6 +36,7 @@ export async function api<T>(path: string, { method = 'GET', body }: Options = {
     throw new ApiError(res.status, 'invalid_response')
   })
   if (!res.ok) {
+    if (res.status === 401 && path !== '/me') window.dispatchEvent(new Event(SIGNED_OUT))
     const code = (data as { error?: unknown } | null)?.error
     throw new ApiError(res.status, typeof code === 'string' ? code : 'invalid_response')
   }

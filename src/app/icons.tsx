@@ -59,9 +59,15 @@ export const BackIcon = () => (
   </Icon>
 )
 
-export const PersonIcon = () => (
+export const AlertIcon = () => (
   <Icon>
-    <circle cx="12" cy="8" r="4" />
-    <path d="M4 20c1-4 4-6 8-6s7 2 8 6" />
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v6M12 16.5v.5" />
+  </Icon>
+)
+
+export const ForwardIcon = () => (
+  <Icon>
+    <path d="M9 5l7 7-7 7" />
   </Icon>
 )

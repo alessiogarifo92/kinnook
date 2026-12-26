@@ -62,6 +62,12 @@
   border-radius: 50%;
   background: var(--paper);
   color: var(--section);
+  font: 800 var(--text-l) / 1 var(--font-title);
+  text-decoration: none;
+}
+
+.avatar:focus-visible {
+  outline-color: var(--paper);
 }
 
 .sheet {
@@ -78,7 +84,8 @@
 .sheet-content {
   flex: 1;
   min-height: 0;
-  padding: var(--space-4) 0;
+  margin: 0 calc(-1 * var(--space-2)); /* room for focus outlines, which the scroll container would cut */
+  padding: var(--space-4) var(--space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -87,6 +94,20 @@
   padding: var(--space-2) 0 var(--space-1);
   color: var(--section);
   font: 800 var(--text-l) / 1.25 var(--font-title);
+  overflow-wrap: anywhere;
+}
+
+.frame-error {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  font-size: var(--text-s);
+  font-weight: 700;
+}
+
+.frame-error svg {
+  flex: none;
 }
 
 .primary {
@@ -99,6 +120,7 @@
   background: var(--section);
   color: var(--paper);
   font: 700 var(--text-l) / 1.2 var(--font-title);
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
