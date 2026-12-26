@@ -32,7 +32,7 @@ it.each([
   expect(title()).toBe(name)
   expect(currentTab()).toBe(name)
   expect(container.querySelector('.app')?.getAttribute('data-section')).toBe(id)
-  if (id !== 'shopping' && id !== 'calendar') expect(screen.getByText(/in arrivo/)).toBeTruthy()
+  if (id === 'today' || id === 'recipes') expect(screen.getByText(/in arrivo/)).toBeTruthy()
 })
 
 it('changes section from the tab bar', async () => {

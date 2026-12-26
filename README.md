@@ -40,9 +40,12 @@ run them in two checkouts at once.
   section the member, the family and all members; `src/app/Member.tsx` has the avatar and the chip that show them.
 - `worker/items.ts`: rules of the shopping list, and `addItems` for the modules that add to it. `src/sections/shopping/store.ts`
   is its copy on the phone: queue, polling, offline.
-- `src/app/Field.tsx`, `src/app/useAction.ts`, `src/styles/controls.css`: fields, button actions, rows and chips.
+- `src/app/Field.tsx`, `src/app/Choices.tsx`, `src/app/useAction.ts`, `src/styles/controls.css`: fields, button actions, rows and chips.
 - `worker/events.ts`: `loadOccurrences()` gives what happens between two days, recurrence included; `useOccurrences()` in
   `src/sections/calendar/events.ts` does the same for a screen. `worker/ics.ts` writes the calendar feed.
+- `worker/balances.ts`: who owes whom, computed at every read. `loadMemberBalance()` gives the balance of one member;
+  `useBalances()`, `transfersOf()` and `debtText()` in `src/sections/expenses/expenses.ts` do the same for a screen.
+  `src/sections/expenses/money.ts` reads, writes and splits amounts, in whole cents.
 - `src/app/useApi.ts`: reads an API path for a screen, once or regularly while the app is visible.
 - `src/lib/messages.ts`: the Italian text of every API error code.
 - `src/lib/api.ts`: the only way the app calls the API.

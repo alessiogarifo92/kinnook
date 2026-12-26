@@ -21,6 +21,11 @@ const messages = new Map([
   ['invalid_repeat_end', 'La fine non può venire prima del primo giorno.'],
   ['no_members', 'Scegli almeno una persona.'],
   ['event_not_found', 'Questo evento non c’è più.'],
+  ['invalid_amount', 'Scrivi quanto è costato, per esempio 12,50.'],
+  ['invalid_expense_title', 'Scrivi che cosa avete pagato, al massimo 100 lettere.'],
+  ['invalid_shares', 'Le parti di ciascuno devono fare il totale della spesa.'],
+  ['expense_not_found', 'Questa spesa non c’è più.'],
+  ['debt_changed', 'Intanto il debito è cambiato. Controlla quanto manca adesso.'],
 ])
 
 /** What to tell the user about a failed call. */

@@ -31,12 +31,25 @@ All tables except `families` carry `family_id`; ids are random strings; times ar
 JSON under `/api`, session cookie, family id always taken from the session, never from the request.
 Without a session: `POST /families` (setup secret), `POST /recovery` and `/recovery/link` (recovery secret), `POST /join/preview` (reads an
 invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (with `memberId`: a re-join link),
-`DELETE /members/:id`, `POST /logout`, `/items` and `/events` (below), CRUD on `/expenses`,
-`/recipes`, `GET /balances`, `POST /recipes/:id/to-list`.
+`DELETE /members/:id`, `POST /logout`, `/items`, `/events` and `/expenses` (below), CRUD on
+`/recipes`, `GET /balances`, `POST /settlements`, `POST /recipes/:id/to-list`.
 - Events: `GET /events?from=&to=` lists occurrences (62 days at most), `POST /events`, `PUT` and `DELETE /events/:id` for every
   occurrence, `GET`, `PUT` and `DELETE /events/:id/occurrences/:date` for one. Changing one cancels that day and adds a one-off event.
 - Calendar feed: `GET /calendar-link` tells whether the member has a link, `POST /calendar-link` creates or replaces it.
   `GET /ics/:token` needs no session and has every event of the family; a wrong or replaced token is a 404.
+
+## Expenses
+- `GET /expenses?before=<id>`: 30 at a time from the latest, settlements included; `next` is the `before` of the older ones.
+  `POST /expenses` `{id, title, amountCents, category, paidBy, date, shares: [{memberId, cents}]}`, `GET`, `PUT` and
+  `DELETE /expenses/:id`. The phone splits the amount; the server refuses shares that do not add up to it. In an equal split
+  the cents left over go one each to the first members, in order of arrival.
+- The phone makes the id: sending an expense again saves the same one, and a deleted id is never used again.
+- Removed members can only be in expenses they were already in. They are in the balances until they reach zero.
+- `GET /balances`: `{balances: [{memberId, cents}], transfers: [{from, to, cents}]}`. A positive balance is money to receive;
+  the transfers settle everything. They follow the order of arrival, so making one leaves the others as they are.
+- `POST /settlements` `{id, from, to, cents, date}` records one of those transfers, whole. If it is no longer suggested, for
+  example because the other person has just recorded it, the answer is 409 `debt_changed`. It is stored as an expense of kind
+  `settlement`, paid by `from`, with one share, of `to`; deleting it brings the debt back.
 
 ## Shopping list sync
 - `GET /items`: not deleted, and not checked off for more than a day. `POST /items` `{id, name, qty, aisle, at}`,

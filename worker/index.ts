@@ -1,8 +1,10 @@
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import type { AppEnv } from './env.ts'
+import { balances } from './routes/balances.ts'
 import { calendarLink } from './routes/calendar-link.ts'
 import { events } from './routes/events.ts'
+import { expenses } from './routes/expenses.ts'
 import { families } from './routes/families.ts'
 import { health } from './routes/health.ts'
 import { ics } from './routes/ics.ts'
@@ -13,6 +15,7 @@ import { logout } from './routes/logout.ts'
 import { me } from './routes/me.ts'
 import { members } from './routes/members.ts'
 import { recovery } from './routes/recovery.ts'
+import { settlements } from './routes/settlements.ts'
 import { requireSameOrigin, requireSession } from './session.ts'
 
 const app = new Hono<AppEnv>().basePath('/api')
@@ -39,6 +42,9 @@ app.route('/members', members)
 app.route('/items', items)
 app.route('/events', events)
 app.route('/calendar-link', calendarLink)
+app.route('/expenses', expenses)
+app.route('/balances', balances)
+app.route('/settlements', settlements)
 
 // Every error is `{ "error": "<code>" }` with a matching status; the client reads it in src/lib/api.ts.
 app.notFound((c) => c.json({ error: 'not_found' }, 404))

@@ -1,4 +1,5 @@
-import { useId, useState, type ReactNode, type SubmitEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
+import { Choice, Choices } from '../../app/Choices.tsx'
 import { Field } from '../../app/Field.tsx'
 import { Frame, PrimaryButton } from '../../app/Frame.tsx'
 import { MemberChip } from '../../app/Member.tsx'
@@ -65,7 +66,7 @@ export function EventForm({ title, back, initial, canRepeat = true, onSave }: Ev
         </PrimaryButton>
       }
     >
-      <form id="event" className="event-form" onSubmit={submit}>
+      <form id="event" onSubmit={submit}>
         <Field label="Cosa" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
 
         <Choices label="Quando">
@@ -116,23 +117,5 @@ export function EventForm({ title, back, initial, canRepeat = true, onSave }: Ev
         </Choices>
       </form>
     </Frame>
-  )
-}
-
-function Choices({ label, children }: { label: string; children: ReactNode }) {
-  const id = useId()
-  return (
-    <div className="choices" role="group" aria-labelledby={id}>
-      <p id={id}>{label}</p>
-      <div className="chips">{children}</div>
-    </div>
-  )
-}
-
-function Choice({ selected, onSelect, children }: { selected: boolean; onSelect: () => void; children: ReactNode }) {
-  return (
-    <button type="button" className="chip choice" aria-pressed={selected} onClick={onSelect}>
-      {children}
-    </button>
   )
 }
