@@ -30,7 +30,8 @@ export function SettleUp({ from, to }: { from: string; to: string }) {
   const confirm = () =>
     run(async () => {
       try {
-        await api('/settlements', { method: 'POST', body: { id, ...debt, date: today(me.family.timezone) } })
+        const { id: family, timezone } = me.family
+        await api('/settlements', { method: 'POST', body: { id, ...debt, date: today(timezone) }, family })
       } catch (e) {
         // Refused, so not recorded: what comes next is another payment.
         if (e instanceof ApiError && e.code === 'debt_changed') {

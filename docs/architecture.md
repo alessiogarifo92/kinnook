@@ -64,7 +64,8 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   change sent again after a lost answer counts as made at that later moment, and can win over one made in between.
   Deleting always wins, and a deleted id is never used again: undoing a deletion adds a new item.
 - Calls carry the family on screen in `X-Family-Id`, only as a guard: 409 `other_family` if the session has another one,
-  as when another window joined it. The app then reads `GET /me` again. The data always comes from the family of the session.
+  as when another window joined it. The app then reads `GET /me` again and the section on screen starts over. Expenses and
+  settlements do the same when they are saved or deleted. The data always comes from the family of the session.
 - Only a 400 with a code of the Worker drops a change. After any other refusal the changes wait, and the list is still read.
 - Rows checked off or deleted more than 30 days ago are purged when something is added. A phone that repeats an addition
   later than that would bring the item back.

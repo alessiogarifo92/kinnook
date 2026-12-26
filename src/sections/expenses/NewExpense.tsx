@@ -22,7 +22,7 @@ export function NewExpense() {
         shares: members.filter(({ removed }) => !removed).map((one) => ({ memberId: one.id, cents: 0 })),
       }}
       onSave={async (input) => {
-        await api('/expenses', { method: 'POST', body: { id, ...input } })
+        await api('/expenses', { method: 'POST', body: { id, ...input }, family: family.id })
         navigate('/conti', { replace: true })
       }}
     />

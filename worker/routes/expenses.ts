@@ -5,12 +5,16 @@ import { deleteExpense, listExpenses, loadExpense, saveExpense, type ExpenseInpu
 import { apiError } from '../lib/errors.ts'
 import { readBody } from '../lib/input.ts'
 import { isCents, isId, readExpenseDate } from '../lib/money-input.ts'
+import { requireSameFamily } from '../session.ts'
 
 const MAX_TITLE = 100
 /** A million euro: anything above is a typing mistake. */
 const MAX_CENTS = 100_000_000
 
 export const expenses = new Hono<SessionEnv>()
+
+// What was typed for a family must not end up in one joined later.
+expenses.use(requireSameFamily)
 
 /** The fields of an expense, checked. That the members are in the family is checked while saving. */
 function readExpense(body: Record<string, unknown>): ExpenseInput {

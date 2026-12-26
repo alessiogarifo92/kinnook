@@ -55,7 +55,8 @@ function Shell() {
         return first === 'crea-famiglia' ? <CreateFamily /> : <Welcome ended={session.ended} />
       case 'in':
         if (first === 'famiglia') return <Family segments={segments} />
-        return section ? <section.Screen segments={segments} /> : <NotFound />
+        // Another family starts over: what is on screen or half typed belongs to the one this device left.
+        return section ? <section.Screen key={session.me.family.id} segments={segments} /> : <NotFound />
     }
   }
 

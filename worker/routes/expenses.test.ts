@@ -305,3 +305,26 @@ it('cannot touch another family', async () => {
   expect(await stored(paolo.familyId)).toEqual({ expenses: 1, shares: 1 })
   expect((await debts(paolo)).transfers).toEqual([{ from: sara.memberId, to: paolo.memberId, cents: 1000 }])
 })
+
+it('refuses a window that is still open on another family', async () => {
+  const { marta, luca, paolo } = await setUp()
+  const id = await create(marta, { shares: [share(luca, 1000)] })
+  const as = (familyId: string, path: string, method: string, body?: unknown) =>
+    marta.call(path, { method, body, headers: { 'X-Family-Id': familyId } })
+  const payment = { id: crypto.randomUUID(), from: luca.memberId, to: marta.memberId, cents: 1000, date: '2026-12-27' }
+
+  for (const res of [
+    await as(paolo.familyId, '/expenses', 'POST', groceries(marta)),
+    await as(paolo.familyId, `/expenses/${id}`, 'PUT', groceries(marta)),
+    await as(paolo.familyId, `/expenses/${id}`, 'DELETE'),
+    await as(paolo.familyId, '/settlements', 'POST', payment),
+  ]) {
+    await expectError(res, 409, 'other_family')
+  }
+  expect(await stored(marta.familyId)).toEqual({ expenses: 1, shares: 1 })
+  expect(await stored(paolo.familyId)).toEqual({ expenses: 0, shares: 0 })
+  expect(await read(marta, id)).toMatchObject({ title: 'Mercato', shares: [share(luca, 1000)] })
+
+  expect((await as(marta.familyId, '/settlements', 'POST', payment)).status).toBe(204)
+  expect((await as(marta.familyId, `/expenses/${id}`, 'DELETE')).status).toBe(204)
+})

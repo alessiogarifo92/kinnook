@@ -4,8 +4,12 @@ import type { SessionEnv } from '../env.ts'
 import { apiError } from '../lib/errors.ts'
 import { readBody } from '../lib/input.ts'
 import { isCents, isId, readExpenseDate } from '../lib/money-input.ts'
+import { requireSameFamily } from '../session.ts'
 
 export const settlements = new Hono<SessionEnv>()
+
+// What was typed for a family must not end up in one joined later.
+settlements.use(requireSameFamily)
 
 // Any member can record a payment between two others: who was removed cannot do it. Undoing it is `DELETE /expenses/:id`.
 settlements.post('/', async (c) => {

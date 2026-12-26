@@ -76,13 +76,14 @@ function Payment({ expense }: Props) {
 }
 
 function Change({ expense }: Props) {
+  const { family } = useMe()
   return (
     <ExpenseForm
       title="Modifica spesa"
       back={expensePath(expense.id)}
       initial={{ ...expense, category: expense.category ?? 'other' }}
       onSave={async (body) => {
-        await api(`/expenses/${expense.id}`, { method: 'PUT', body })
+        await api(`/expenses/${expense.id}`, { method: 'PUT', body, family: family.id })
         navigate('/conti', { replace: true })
       }}
     />
@@ -90,11 +91,12 @@ function Change({ expense }: Props) {
 }
 
 function Delete({ expense }: Props) {
+  const { family } = useMe()
   const { busy, error, run } = useAction()
   const isExpense = expense.kind === 'expense'
   const remove = () =>
     void run(async () => {
-      await api(`/expenses/${expense.id}`, { method: 'DELETE' })
+      await api(`/expenses/${expense.id}`, { method: 'DELETE', family: family.id })
       navigate('/conti', { replace: true })
     })
 

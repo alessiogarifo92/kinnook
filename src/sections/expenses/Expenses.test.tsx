@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../app/App.tsx'
+import { SESSION_CHANGED } from '../../lib/api.ts'
 import { failure, me, noContent, offline, stubApi } from '../../test/api.ts'
 
 type Routes = Parameters<typeof stubApi>[0]
@@ -393,5 +394,46 @@ describe('settling up', () => {
     expect(headings()).toEqual(['Questo debito non c’è più'])
     tap('Vai ai conti')
     expect(path()).toBe('/conti')
+  })
+})
+
+describe('a window left open on another family', () => {
+  const paolo = { id: 'm9', name: 'Paolo', color: '#B03A2E', removed: false }
+  const others = { member: paolo, family: { ...me.family, id: 'f2', name: 'Bianchi' }, members: [paolo] }
+
+  it.each([
+    ['/conti/nuova', 'Salva spesa', 'POST', '/expenses'],
+    ['/conti/spesa/x1/modifica', 'Salva spesa', 'PUT', '/expenses/x1'],
+    ['/conti/spesa/x1/elimina', 'Sì, elimina', 'DELETE', '/expenses/x1'],
+    ['/conti/salda/m1/m2', 'Sì, segna come saldato', 'POST', '/settlements'],
+  ])('%s says which family is on screen', async (address, button, method, route) => {
+    await open(address, { [`${method} ${route}`]: noContent })
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    tap(button)
+    await vi.waitFor(() => expect(path()).toBe('/conti'))
+    const headers = expect.objectContaining({ 'X-Family-Id': 'f1' })
+    expect(fetch).toHaveBeenCalledWith(`/api${route}`, expect.objectContaining({ method, headers }))
+  })
+
+  it('starts over with the family of the phone when a change is refused', async () => {
+    let current: object = me
+    const calls = await open('/conti/nuova', { 'GET /me': () => Response.json(current), 'POST /expenses': failure(409, 'other_family') })
+    type('Che cosa', 'Pane')
+    current = others
+    tap('Salva spesa')
+    await vi.waitFor(() => expect(options('Chi ha pagato')).toEqual(['PPaolo']))
+    expect([pressed('Chi ha pagato'), pressed('Per chi')]).toEqual([['PPaolo'], ['PPaolo']])
+    expect(value('Che cosa')).toBe('')
+    expect(sent(calls, 'POST')).toHaveLength(1)
+  })
+
+  it('reads the expenses again as soon as the family changes', async () => {
+    let current: object = me
+    let list: object = { expenses: [equal], next: null }
+    await open('/conti', { 'GET /me': () => Response.json(current), [LIST]: () => Response.json(list) })
+    current = others
+    list = { expenses: [], next: null }
+    await act(async () => void window.dispatchEvent(new Event(SESSION_CHANGED)))
+    expect(await screen.findByText('Nessuna spesa')).toBeTruthy()
   })
 })

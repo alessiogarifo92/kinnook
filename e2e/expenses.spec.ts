@@ -1,10 +1,7 @@
-import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test'
-import { signIn, watchProblems } from './helpers.ts'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { shot, signIn, watchProblems } from './helpers.ts'
 
 const headers = { Origin: `http://localhost:${process.env.E2E_PORT || 4173}` }
-// Screenshots for the manual check.
-const shot = (page: Page, testInfo: TestInfo, name: string) =>
-  page.screenshot({ path: `test-results/screens/${testInfo.project.name}-conti-${name}.png` })
 const tap = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true }).tap()
 const tapIn = (page: Page, group: string, name: string) => page.getByRole('group', { name: group }).getByRole('button', { name }).tap()
 const debt = (page: Page, text: string | RegExp) => expect(page.getByRole('heading', { level: 2, name: text })).toBeVisible()
@@ -31,7 +28,7 @@ test('add, change and delete expenses, and settle up', async ({ page, playwright
   const { phone } = await join(page, playwright, baseURL!, 'Paolo')
   await page.goto('/conti')
   await expect(page.getByText('Nessuna spesa')).toBeVisible()
-  await shot(page, testInfo, 'vuoti')
+  await shot(page, testInfo, 'conti-vuoti')
 
   await tap(page, 'Aggiungi spesa')
   await tap(page, 'Salva spesa')
@@ -43,9 +40,9 @@ test('add, change and delete expenses, and settle up', async ({ page, playwright
   await tapIn(page, 'Categoria', 'Alimentari')
   await tapIn(page, 'Chi ha pagato', 'Paolo')
   await page.getByLabel('Quanto (€)').scrollIntoViewIfNeeded()
-  await shot(page, testInfo, 'nuova-spesa')
+  await shot(page, testInfo, 'conti-nuova-spesa')
   await page.getByText('a testa').scrollIntoViewIfNeeded()
-  await shot(page, testInfo, 'nuova-spesa-divisione')
+  await shot(page, testInfo, 'conti-nuova-spesa-divisione')
   // Two taps in a row add one expense.
   await page.getByRole('button', { name: 'Salva spesa' }).dblclick()
   await debt(page, 'Devi € 31,16 a Paolo')
@@ -62,15 +59,15 @@ test('add, change and delete expenses, and settle up', async ({ page, playwright
   await page.getByLabel('Paolo').fill('6,66')
   await expect(page.getByText('Le parti fanno il totale.')).toBeVisible()
   await page.getByText('Le parti fanno il totale.').scrollIntoViewIfNeeded()
-  await shot(page, testInfo, 'parti-diverse')
+  await shot(page, testInfo, 'conti-parti-diverse')
   await tap(page, 'Salva spesa')
   await debt(page, 'Devi € 24,50 a Paolo')
   await expect(page.getByRole('listitem')).toHaveCount(2)
-  await shot(page, testInfo, 'devi')
+  await shot(page, testInfo, 'conti-devi')
 
   await page.getByRole('link', { name: /Supermercato/ }).tap()
   await expect(page.getByText('Diviso così')).toBeVisible()
-  await shot(page, testInfo, 'spesa')
+  await shot(page, testInfo, 'conti-spesa')
   await tap(page, 'Modifica')
   await page.getByLabel('Quanto (€)').fill('1.062,31')
   await tap(page, 'Salva spesa')
@@ -78,23 +75,23 @@ test('add, change and delete expenses, and settle up', async ({ page, playwright
 
   await tap(page, /^Segna come saldato/)
   await debt(page, 'Hai dato € 524,50 a Paolo?')
-  await shot(page, testInfo, 'salda')
+  await shot(page, testInfo, 'conti-salda')
   await page.getByRole('button', { name: 'Sì, segna come saldato' }).dblclick()
   await debt(page, 'Sei in pari')
   await expect(page.getByRole('listitem')).toHaveCount(3)
-  await shot(page, testInfo, 'in-pari')
+  await shot(page, testInfo, 'conti-in-pari')
 
   // Paolo sees the same.
   expect((await (await phone.get('/api/balances')).json()).transfers).toEqual([])
 
   await page.getByRole('link', { name: /Pagamento di Marta/ }).tap()
-  await shot(page, testInfo, 'pagamento')
+  await shot(page, testInfo, 'conti-pagamento')
   await tap(page, 'Annulla pagamento')
   await tap(page, 'Sì, annulla')
   await debt(page, 'Devi € 524,50 a Paolo')
   await page.getByRole('link', { name: /Supermercato/ }).tap()
   await tap(page, 'Elimina')
-  await shot(page, testInfo, 'elimina')
+  await shot(page, testInfo, 'conti-elimina')
   await tap(page, 'Sì, elimina')
   await debt(page, 'Paolo ti deve € 6,66')
 
@@ -116,10 +113,10 @@ test('who was removed is there until the debt is settled', async ({ page, playwr
 
   await page.goto('/conti')
   await debt(page, 'Anna ti deve € 20,00')
-  await shot(page, testInfo, 'tre-persone')
+  await shot(page, testInfo, 'conti-tre-persone')
   await tap(page, 'Saldi di tutti')
   await expect(page.getByText('Non è più in famiglia')).toBeVisible()
-  await shot(page, testInfo, 'saldi')
+  await shot(page, testInfo, 'conti-saldi')
   for (const amount of ['€ 60,00', '€ 20,00']) {
     await page.getByRole('link', { name: amount }).tap()
     await tap(page, 'Sì, segna come saldato')
@@ -132,6 +129,19 @@ test('who was removed is there until the debt is settled', async ({ page, playwr
   await expect(page.getByRole('button', { name: 'Saldi di tutti' })).toHaveCount(0)
   await paolo.phone.dispose()
   await anna.phone.dispose()
+})
+
+test('an expense typed for a family this phone has left is not saved in the new one', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/conti/nuova')
+  await page.getByLabel('Quanto (€)').fill('10')
+  await page.getByLabel('Che cosa').fill('Pane')
+  // As if another window had joined it: only the cookie changes here.
+  await signIn(page, { family: 'Bianchi', member: 'Paolo' })
+  await tap(page, 'Salva spesa')
+  await expect(page.getByRole('group', { name: 'Chi ha pagato' }).getByRole('button')).toHaveText(/Paolo/)
+  await expect(page.getByLabel('Che cosa')).toHaveValue('')
+  expect((await (await page.request.get('/api/expenses')).json()).expenses).toEqual([])
 })
 
 test('expenses fit narrow phones, with long words and large amounts too', async ({ page, playwright, baseURL }) => {
