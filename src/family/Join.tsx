@@ -82,13 +82,15 @@ export function Join() {
       ? { token, logOutOthers: form.has('logOutOthers') }
       : { token, name: form.get('name') }
     const before = session.status === 'in' ? session.me.member.id : null
+    const known = session.status === 'in' || session.status === 'out'
     void run(async () => {
       try {
         signIn(await api<Me>('/join', { method: 'POST', body }))
       } catch (error) {
-        // The answer may have been lost after the invite was redeemed: then this device is somebody new.
+        // The answer may have been lost after the invite was redeemed: then this device is somebody new. That can be told
+        // only if it was known who it was before.
         const me = await refresh()
-        if (!me || me.member.id === before) {
+        if (!known || !me || me.member.id === before) {
           if (!isInviteError(error)) throw error
           reject(error)
           return
@@ -161,8 +163,8 @@ export function Join() {
               Disconnetti gli altri miei telefoni
             </label>
             <p className="hint">
-              Utile se ne hai perso uno. Chi è rientrato con un tuo link avrà bisogno di un nuovo link, e gli inviti della
-              famiglia non ancora usati smettono di funzionare.
+              Utile se ne hai perso uno. Chi è rientrato con un link tuo, o di chi hai invitato, avrà bisogno di un nuovo
+              link, e gli inviti della famiglia non ancora usati smettono di funzionare.
             </p>
           </>
         ) : (

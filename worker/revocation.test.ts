@@ -65,11 +65,41 @@ describe('removing a member', () => {
     for (const device of [newcomer, martaTablet]) expect(await meStatus(device)).toBe(200)
   })
 
-  it('never ends the session that removes', async () => {
+  it('ends the session that removes too, when it came from a link of the removed member', async () => {
     const { marta, luca } = await martaAndLuca()
-    const lucaBack = await redeem(await invite(marta, luca.memberId))
-    await remove(lucaBack, marta)
-    expect(await meStatus(lucaBack)).toBe(200)
+    const hidden = await redeem(await invite(luca, marta.memberId))
+    await remove(hidden, luca)
+    expect(await meStatus(hidden)).toBe(401)
+    expect(await meStatus(marta)).toBe(200)
+  })
+
+  it('ends the sessions they opened as somebody else through a guest', async () => {
+    const { marta, luca } = await martaAndLuca()
+    const guest = await redeem(await invite(luca))
+    const hidden = await redeem(await invite(guest, marta.memberId))
+    // Removing the guest does not wash the session: it names the guest.
+    await remove(hidden, guest)
+    expect(await meStatus(hidden)).toBe(401)
+
+    const other = await redeem(await invite(luca))
+    const hiddenAgain = await redeem(await invite(other, marta.memberId))
+    await remove(marta, luca)
+    expect(await meStatus(hiddenAgain)).toBe(401)
+    expect(await meStatus(other)).toBe(200)
+  })
+
+  it('is not fooled by a guest of a guest, or by a guest on a second device', async () => {
+    const { marta, luca } = await martaAndLuca()
+    const guest = await redeem(await invite(luca))
+    const guestTablet = await redeem(await invite(guest, guest.memberId))
+    const guestOfGuest = await redeem(await invite(guestTablet))
+    const hidden = [
+      await redeem(await invite(guestTablet, marta.memberId)),
+      await redeem(await invite(guestOfGuest, marta.memberId)),
+    ]
+    await remove(marta, luca)
+    for (const device of hidden) expect(await meStatus(device)).toBe(401)
+    for (const device of [marta, guest, guestTablet, guestOfGuest]) expect(await meStatus(device)).toBe(200)
   })
 
   it('cancels every unused invite of the family, and of no other', async () => {
@@ -113,6 +143,15 @@ describe('logging out the other devices', () => {
     const back = await redeem(await invite(again, ours.memberId), { logOutOthers: true })
     for (const device of [ours, hidden, again]) expect(await meStatus(device)).toBe(401)
     for (const device of [back, luca, theirs]) expect(await meStatus(device)).toBe(200)
+  })
+
+  it('ends the sessions they opened as somebody else through a guest', async () => {
+    const { marta, luca } = await martaAndLuca()
+    const guest = await redeem(await invite(marta))
+    const hidden = await redeem(await invite(guest, luca.memberId))
+    const back = await redeem(await invite(luca, marta.memberId), { logOutOthers: true })
+    for (const device of [marta, hidden]) expect(await meStatus(device)).toBe(401)
+    for (const device of [back, luca, guest]) expect(await meStatus(device)).toBe(200)
   })
 
   it('leaves those sessions alone when it is not asked', async () => {

@@ -151,6 +151,17 @@ describe('member page', () => {
     await vi.waitFor(() => expect(screen.queryByText('Luca')).toBeNull())
   })
 
+  it('says that this phone may be logged out by the removal, and explains it when it was', async () => {
+    const routes: Routes = { 'GET /me': me, 'DELETE /members/m2': noContent }
+    await open('/famiglia/m2', routes)
+    tap('Togli dalla famiglia')
+    expect(screen.getByText(/anche questo telefono.*nuovo link/)).toBeTruthy()
+    routes['GET /me'] = signedOut
+    tap('Sì, togli Luca')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/non è più collegato/)
+    expect(screen.getByRole('button', { name: 'Ho un invito' })).toBeTruthy()
+  })
+
   it('does not offer to remove yourself', async () => {
     await open('/famiglia/m1', { 'GET /me': me })
     expect(title()).toBe('Marta')

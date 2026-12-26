@@ -16,8 +16,8 @@
 All tables except `families` carry `family_id`; ids are random strings; times are UTC ISO-8601; all-day dates are `YYYY-MM-DD`.
 - families(id, name, currency='EUR', timezone='Europe/Rome', ics_token_hash)
 - members(id, family_id, name, color, removed_at)
-- sessions(token_hash, member_id, family_id, last_seen_at, expires_at, lineage)
-- invites(token_hash, family_id, member_id NULL, created_by NULL, creator_lineage, expires_at, used_at)
+- sessions(token_hash, member_id, family_id, last_seen_at, expires_at, lineage, inviters)
+- invites(token_hash, family_id, member_id NULL, created_by NULL, creator_lineage, creator_inviters, expires_at, used_at)
 - items(id, family_id, name, qty, aisle, added_by, done_at, deleted_at, updated_at)
 - events(id, family_id, title, start, end, all_day, repeat NULL|daily|weekly|monthly|yearly, repeat_until, place)
 - event_members(family_id, event_id, member_id)
@@ -59,9 +59,12 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
 - A removed member's sessions are deleted. Per client and 15 minutes: 30 `join` calls, 10 checks of each secret.
 - Only the recovery routes take a family id from the request: the recovery secret belongs to who runs the installation.
 - Session lineage: a session opened with a re-join link carries the member who created the link, if another one, plus the
-  lineage of the session it was created from. Removing a member ends every session whose lineage names them (never the
-  one that removes) and cancels all unused invites of the family. "Log out my other devices" does the same for
+  lineage of the session it was created from. Removing a member ends every session whose lineage names them, the one
+  that removes included, and cancels all unused invites of the family. "Log out my other devices" does the same for
   the member who asks, except for the session being opened.
+- Session inviters: the session of a new person records who invited them and that member's own inviters, apart from the
+  lineage, so removing an inviter does not log out who they invited. When that person creates a re-join link for another
+  member, the inviters join the lineage of the session it opens: a guest cannot hide the member who brought them in.
 - The device keeps the last `GET /me` in localStorage to open offline; a 401 or a logout deletes it.
 - ICS URL is a secret; it can be regenerated. The token is part of the address, so `wrangler.jsonc` turns off invocation logs,
   which record the address of every request.

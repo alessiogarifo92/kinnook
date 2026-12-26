@@ -1,9 +1,6 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { signIn, useOwnAddress, watchProblems } from './helpers.ts'
+import { expect, test, type Page } from '@playwright/test'
+import { shot, signIn, useOwnAddress, watchProblems } from './helpers.ts'
 
-// Screenshots for the manual check.
-const shot = (page: Page, testInfo: TestInfo, name: string) =>
-  page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${name}.png` })
 const title = (page: Page) => page.getByRole('heading', { level: 1 })
 
 test('create a family, invite, join from another phone', async ({ page, browser, baseURL }, testInfo) => {

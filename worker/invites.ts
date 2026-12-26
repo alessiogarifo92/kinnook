@@ -19,8 +19,8 @@ export async function createInvite(db: D1Database, sessionHash: string, memberId
   const { token, hash, expiresAt } = await newInvite()
   const { meta } = await db
     .prepare(
-      `INSERT INTO invites (token_hash, family_id, member_id, created_by, creator_lineage, expires_at)
-       SELECT ?1, s.family_id, ?2, s.member_id, s.lineage, ?3
+      `INSERT INTO invites (token_hash, family_id, member_id, created_by, creator_lineage, creator_inviters, expires_at)
+       SELECT ?1, s.family_id, ?2, s.member_id, s.lineage, s.inviters, ?3
        FROM sessions s JOIN members creator ON creator.family_id = s.family_id AND creator.id = s.member_id
        WHERE s.token_hash = ?4 AND creator.removed_at IS NULL AND (?2 IS NULL OR EXISTS (
          SELECT 1 FROM members m WHERE m.family_id = s.family_id AND m.id = ?2 AND m.removed_at IS NULL

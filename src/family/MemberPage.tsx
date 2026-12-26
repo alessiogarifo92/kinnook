@@ -35,9 +35,10 @@ export function MemberPage({ member }: { member: Member }) {
       >
         <h2>Togliere {member.name} dalla famiglia?</h2>
         <p>
-          I suoi telefoni, e quelli rientrati con un suo link, vengono scollegati subito. Le spese e gli impegni già
-          scritti restano.
+          I suoi telefoni, e quelli rientrati con un link suo o di chi ha invitato, vengono scollegati subito. Le spese e
+          gli impegni già scritti restano.
         </p>
+        <p>Se anche questo telefono è rientrato così, verrà scollegato: per tornare dovrai chiedere un nuovo link.</p>
         <p>Anche i link di invito non ancora usati smettono di funzionare: se servono ancora, creane di nuovi.</p>
         <div className="actions">
           <SecondaryButton onClick={() => setRemoving(false)}>Annulla</SecondaryButton>

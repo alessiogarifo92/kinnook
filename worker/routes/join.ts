@@ -20,7 +20,20 @@ type Invite = {
 }
 
 /** Lineage of the session an invite opens (see migrations/0003_session_lineage.sql). */
-const LINEAGE = `CASE WHEN member_id <> created_by THEN json_insert(creator_lineage, '$[#]', created_by) ELSE creator_lineage END`
+const LINEAGE = `CASE WHEN member_id <> created_by THEN (
+  SELECT json_group_array(value) FROM (
+    SELECT value FROM json_each(creator_lineage)
+    UNION SELECT value FROM json_each(creator_inviters)
+    UNION SELECT created_by
+  )
+) ELSE creator_lineage END`
+
+/** Inviters of the session an invite opens (see migrations/0004_session_inviters.sql). */
+const INVITERS = `CASE
+  WHEN member_id IS NULL THEN json_insert(creator_inviters, '$[#]', created_by)
+  WHEN member_id = created_by THEN creator_inviters
+  ELSE '[]'
+END`
 
 /** Reads an invite without redeeming it, or explains why it cannot be used. */
 async function readInvite(db: D1Database, hash: string) {
@@ -96,8 +109,8 @@ join.post('/', async (c) => {
        AND family_id IN (SELECT family_id ${usable} AND member_id IS NOT NULL)`,
     ).bind(invite, now, logOutOthers),
     DB.prepare(
-      `INSERT INTO sessions (token_hash, family_id, member_id, last_seen_at, expires_at, lineage)
-       SELECT ?3, family_id, coalesce(member_id, ?4), ?5, ?6, ${LINEAGE} ${usable}`,
+      `INSERT INTO sessions (token_hash, family_id, member_id, last_seen_at, expires_at, lineage, inviters)
+       SELECT ?3, family_id, coalesce(member_id, ?4), ?5, ?6, ${LINEAGE}, ${INVITERS} ${usable}`,
     ).bind(invite, now, session.hash, newMemberId, session.lastSeenAt, session.expiresAt),
     DB.prepare(
       `UPDATE invites SET used_at = ?2 WHERE ${USABLE_INVITE} RETURNING family_id, coalesce(member_id, ?3) AS member_id`,

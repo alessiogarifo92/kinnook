@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn, watchProblems } from './helpers.ts'
+import { shot, signIn, watchProblems } from './helpers.ts'
 
 const sections = [
   { path: '/', label: 'Oggi', color: '#33415c' },
@@ -23,8 +23,7 @@ test('the tab bar opens every section', async ({ page }, testInfo) => {
     }
     await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', color)
     await expect(page.locator('.app')).toHaveCSS('background-color', rgb(color))
-    // Screenshots for the manual check.
-    await page.screenshot({ path: `test-results/screens/${testInfo.project.name}-${label.toLowerCase()}.png` })
+    await shot(page, testInfo, label.toLowerCase())
   }
   problems.expectNone()
 })
@@ -95,6 +94,16 @@ test('the browser enforces the Content-Security-Policy', async ({ page }) => {
     return getComputedStyle(document.querySelector('#probe')!).color
   })
   expect(color).not.toBe('rgb(1, 2, 3)')
+})
+
+test('a refused style is a problem, except the one of a WebKit screenshot', async ({ page }, testInfo) => {
+  const { problems, expectNone } = watchProblems(page)
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Ho un invito' })).toBeVisible()
+  await shot(page, testInfo, 'stile-rifiutato')
+  expectNone()
+  await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<style>p { color: red }</style>'))
+  await expect.poll(() => problems.join()).toContain('Content Security Policy')
 })
 
 test('the manifest and its icons are served', async ({ page, request }) => {

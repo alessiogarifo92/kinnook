@@ -109,10 +109,10 @@ describe('when joining fails', () => {
   })
 
   it('goes on at the second tap when the connection was lost for longer', async () => {
-    routes['POST /join'] = offline
-    routes['GET /me'] = offline
     open(`#${token}`)
     await screen.findByRole('heading', heading)
+    routes['POST /join'] = offline
+    routes['GET /me'] = offline
     tapJoin()
     expect((await screen.findByRole('alert')).textContent).toMatch(/senza connessione/)
     routes['POST /join'] = failure(410, 'invite_used')
@@ -129,6 +129,39 @@ describe('when joining fails', () => {
     tapJoin()
     expect((await screen.findByRole('alert')).textContent).toMatch(/Troppi tentativi/)
     expect(window.location.pathname).toBe('/entra')
+  })
+})
+
+describe('when joining is refused before the device knows who it is', () => {
+  const heading = { name: 'Ti invita la famiglia Rossi' }
+
+  // The session that is found afterwards is the one the device already had.
+  it.each([
+    ['is still loading', () => new Promise<Response>(() => {})],
+    ['could not be read', offline],
+  ])('does not call it a success when the session %s', async (_, before) => {
+    routes['GET /me'] = before
+    routes['POST /join'] = () => {
+      routes['GET /me'] = me
+      return failure(429, 'too_many_attempts')()
+    }
+    open(`#${token}`)
+    await screen.findByRole('heading', heading)
+    tapJoin()
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Troppi tentativi/)
+    expect(window.location.pathname).toBe('/entra')
+  })
+
+  it('shows who the device is when the link was already used', async () => {
+    routes['GET /me'] = offline
+    routes['POST /join'] = () => {
+      routes['GET /me'] = me
+      return failure(410, 'invite_used')()
+    }
+    open(`#${token}`)
+    await screen.findByRole('heading', heading)
+    tapJoin()
+    expect(await screen.findByRole('heading', { name: 'Sei già in famiglia' })).toBeTruthy()
   })
 })
 
@@ -180,7 +213,7 @@ it('lets an existing member back in and offers to log out the other devices', as
   open(`#${token}`)
   await screen.findByRole('heading', { name: 'Rientra nella famiglia Rossi' })
   expect(screen.queryByLabelText('Il tuo nome')).toBeNull()
-  expect(screen.getByText(/rientrato con un tuo link.*nuovo link/)).toBeTruthy()
+  expect(screen.getByText(/rientrato con un link tuo, o di chi hai invitato.*nuovo link/)).toBeTruthy()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Disconnetti gli altri miei telefoni' }))
   tapJoin('Entra come Luca')
   await screen.findByText('Sezione in arrivo')

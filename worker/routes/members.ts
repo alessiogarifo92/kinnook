@@ -22,11 +22,12 @@ members.delete('/:id', async (c) => {
          SELECT 1 FROM sessions WHERE token_hash = ?4
        )`,
     ).bind(familyId, id, now, c.get('sessionHash')),
-    // Their own sessions and those they may have opened as somebody else, except the one that is removing them.
+    // Their own sessions and those they may have opened as somebody else. The one that is removing them is no exception:
+    // it may be one of these, trying to get rid of its own trace.
     DB.prepare(
-      `DELETE FROM sessions WHERE family_id = ?1 AND token_hash <> ?4 AND ${justRemoved}
+      `DELETE FROM sessions WHERE family_id = ?1 AND ${justRemoved}
        AND (member_id = ?2 OR EXISTS (SELECT 1 FROM json_each(lineage) WHERE value = ?2))`,
-    ).bind(familyId, id, now, c.get('sessionHash')),
+    ).bind(familyId, id, now),
     // They may have kept any link that is still unused.
     DB.prepare(`DELETE FROM invites WHERE family_id = ?1 AND used_at IS NULL AND ${justRemoved}`).bind(familyId, id, now),
   ])

@@ -1,9 +1,5 @@
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
-import { signIn, watchProblems } from './helpers.ts'
-
-// Screenshots for the manual check.
-const shot = (page: Page, testInfo: TestInfo, name: string) =>
-  page.screenshot({ path: `test-results/screens/${testInfo.project.name}-spesa-${name}.png` })
+import { shot, signIn, watchProblems } from './helpers.ts'
 
 const row = (page: Page, name: string) => page.getByRole('listitem').filter({ hasText: name })
 const box = (page: Page, name: string) => page.getByRole('checkbox', { name })
@@ -29,17 +25,17 @@ test('add, check off, undo and delete, seen on another phone within 5 seconds', 
   await signIn(page)
   await page.goto('/spesa')
   await expect(page.getByRole('heading', { name: 'La lista è vuota' })).toBeVisible()
-  await shot(page, testInfo, 'vuota')
+  await shot(page, testInfo, 'spesa-vuota')
 
   await page.getByRole('button', { name: 'Aggiungi prodotto' }).tap()
   await page.getByLabel('Prodotto').fill('Pomodori')
   await page.getByLabel('Quantità (facoltativa)').fill('1 kg')
   await page.getByRole('button', { name: 'Frutta e verdura' }).tap()
-  await shot(page, testInfo, 'nuovo')
+  await shot(page, testInfo, 'spesa-nuovo')
   await page.getByRole('button', { name: 'Aggiungi alla lista' }).tap()
   await add(page, 'Latte', { qty: '2 litri', aisle: 'Latte e uova' })
   await add(page, 'Pane')
-  await shot(page, testInfo, 'aggiunto')
+  await shot(page, testInfo, 'spesa-aggiunto')
 
   const phone = await secondPhone(page, browser, testInfo)
   const seen = { timeout: 5000 }
@@ -48,18 +44,18 @@ test('add, check off, undo and delete, seen on another phone within 5 seconds', 
   await expect(row(phone, 'Detersivo piatti')).toBeVisible(seen)
 
   await page.getByRole('link', { name: 'Indietro' }).tap()
-  await shot(page, testInfo, 'lista')
+  await shot(page, testInfo, 'spesa-lista')
   await box(page, 'Latte').tap()
   await expect(page.getByRole('heading', { name: '3 da comprare' })).toBeVisible()
   await expect(box(phone, 'Latte')).toBeChecked(seen)
   await expect(page.getByRole('heading', { name: 'Già presi' })).toBeVisible()
-  await shot(page, testInfo, 'presi')
+  await shot(page, testInfo, 'spesa-presi')
   await box(phone, 'Latte').tap()
   await expect(box(page, 'Latte')).not.toBeChecked(seen)
 
   await page.getByRole('button', { name: 'Togli Pane' }).tap()
   await expect(row(phone, 'Pane')).toHaveCount(0, seen)
-  await shot(page, testInfo, 'tolto')
+  await shot(page, testInfo, 'spesa-tolto')
   await page.getByRole('button', { name: 'Annulla' }).tap()
   await expect(row(phone, 'Pane')).toBeVisible(seen)
 
@@ -92,7 +88,7 @@ test('offline: the list opens, changes wait, and reach the other phone afterward
   await add(page, 'Basilico', { qty: '1 mazzo' })
   await page.getByRole('link', { name: 'Indietro' }).tap()
   await expect(page.getByRole('heading', { name: '2 da comprare' })).toBeVisible()
-  await shot(page, testInfo, 'offline')
+  await shot(page, testInfo, 'spesa-offline')
 
   // Meanwhile the other phone deletes what was checked off here: deleting wins.
   await phone.getByRole('button', { name: 'Togli Latte' }).tap()
@@ -131,13 +127,13 @@ test('states and long texts on a 320px phone', async ({ page }, testInfo) => {
   await page.route('**/api/items', (route) => (answer ? route.fulfill(answer) : undefined))
   await page.goto('/spesa')
   await expect(page.getByRole('status')).toHaveText('Un momento…')
-  await shot(page, testInfo, 'attesa')
+  await shot(page, testInfo, 'spesa-attesa')
 
   answer = { status: 500, json: { error: 'internal_error' } }
   await page.reload()
   await expect(page.getByRole('alert')).toContainText('non si aggiorna')
   await expect(page.getByRole('heading', { name: 'La lista non è ancora arrivata' })).toBeVisible()
-  await shot(page, testInfo, 'errore')
+  await shot(page, testInfo, 'spesa-errore')
 
   const item = { qty: null, aisle: null, done: false, updatedAt: '2026-01-01T10:00:00.000Z' }
   answer = {
@@ -156,6 +152,6 @@ test('states and long texts on a 320px phone', async ({ page }, testInfo) => {
       const { width, height } = (await button.boundingBox())!
       expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
     }
-    await shot(page, testInfo, name)
+    await shot(page, testInfo, `spesa-${name}`)
   }
 })
