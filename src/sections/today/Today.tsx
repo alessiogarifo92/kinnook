@@ -1,5 +1,8 @@
+import type { ComponentType } from 'react'
 import { Frame, PrimaryButton, SecondaryButton } from '../../app/Frame.tsx'
+import { BagIcon, EuroIcon, PotIcon } from '../../app/icons.tsx'
 import { Link, navigate } from '../../app/router.tsx'
+import type { Section } from '../../app/sections.ts'
 import { useMe } from '../../app/session.tsx'
 import { useToday } from '../../app/useToday.ts'
 import { ApiError } from '../../lib/api.ts'
@@ -28,13 +31,13 @@ export function Today() {
   // Another one every day, the same for the whole family.
   const recipe = recipes.data?.[dayNumber(today) % recipes.data.length]
 
-  const reminders = [items, balances, recipes]
-  const waiting = reminders.some(({ data, error }) => data === undefined && error === undefined)
-  const hasReminders = items.data !== undefined || own !== undefined || recipe !== undefined
-  const failed = [events, ...reminders].filter(({ error }) => error !== undefined)
+  const waiting = isWaiting(items) || isWaiting(balances)
+  const hasReminders = items.data !== undefined || own !== undefined
+  const nothingToDo = items.data === 0 && own?.length === 0
+  const failed = [events, items, balances, recipes].filter(({ error }) => error !== undefined)
 
   return (
-    <Frame title="Oggi" primary={<PrimaryButton onClick={() => navigate('/agenda/nuovo')}>Aggiungi</PrimaryButton>}>
+    <Frame title="Oggi" primary={<PrimaryButton onClick={() => navigate('/agenda/nuovo')}>Aggiungi evento</PrimaryButton>}>
       <h2>{longDate(today)}</h2>
       {events.occurrences?.length === 0 && <p>Nessun impegno.</p>}
       {events.occurrences && events.occurrences.length > 0 && (
@@ -50,18 +53,28 @@ export function Today() {
 
       {(waiting || hasReminders) && (
         <section className="reminders">
-          <h2>Da non dimenticare</h2>
+          <h2>{nothingToDo ? 'Spesa e conti' : 'Da non dimenticare'}</h2>
           <ul className="rows">
-            {items.data !== undefined && <Reminder href="/spesa" text={toBuyText(items.data)} action="Apri spesa" />}
-            {own?.length === 0 && <Reminder href="/conti" text="Sei in pari" action="Apri conti" />}
+            {items.data !== undefined && <ToShopping count={items.data} />}
+            {own?.length === 0 && <ToExpenses text="Sei in pari" />}
             {own?.map((transfer) => (
-              <Reminder key={transfer.from + transfer.to} href="/conti" text={debtText(transfer, me)} action="Apri conti" />
+              <ToExpenses key={transfer.from + transfer.to} text={debtText(transfer, me)} />
             ))}
-            {recipe && <Reminder href={recipePath(recipe.id)} text={`Idea per oggi: ${recipe.title}`} action="Apri ricetta" />}
           </ul>
           {waiting && <Wait />}
         </section>
       )}
+
+      {recipe && (
+        <section className="reminders">
+          <h2>Idea per oggi</h2>
+          <ul className="rows">
+            <Reminder section="recipes" Icon={PotIcon} href={recipePath(recipe.id)} text={recipe.title} action="Apri ricetta" />
+          </ul>
+        </section>
+      )}
+      {/* No title yet: there may be no recipe. While the reminders wait too, one message is enough. */}
+      {isWaiting(recipes) && !waiting && <Wait />}
 
       {failed.length > 0 && (
         <div className="today-error">
@@ -74,6 +87,8 @@ export function Today() {
     </Frame>
   )
 }
+
+const isWaiting = ({ data, error }: { data?: unknown; error?: unknown }) => data === undefined && error === undefined
 
 /** How many things are to buy, in the shape of `useApi`. The list saved on the phone counts, also when it is not fresh. */
 function useItemsToBuy() {
@@ -88,10 +103,22 @@ function toBuyText(count: number) {
   return count === 1 ? '1 cosa da comprare' : `${count} cose da comprare`
 }
 
-function Reminder({ href, text, action }: { href: string; text: string; action: string }) {
+const ToShopping = ({ count }: { count: number }) => (
+  <Reminder section="shopping" Icon={BagIcon} href="/spesa" text={toBuyText(count)} action="Apri spesa" />
+)
+
+const ToExpenses = ({ text }: { text: string }) => (
+  <Reminder section="expenses" Icon={EuroIcon} href="/conti" text={text} action="Apri conti" />
+)
+
+type ReminderProps = { section: Section['id']; Icon: ComponentType; href: string; text: string; action: string }
+
+/** A row with the icon and the color of the section it opens. */
+function Reminder({ section, Icon, href, text, action }: ReminderProps) {
   return (
     <li>
-      <Link className="row reminder" href={href}>
+      <Link className="row reminder" href={href} data-section={section}>
+        <Icon />
         <span className="row-label">{text}</span>
         <small>{action}</small>
       </Link>

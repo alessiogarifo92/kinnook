@@ -4,6 +4,7 @@ import { shot, signIn, watchProblems } from './helpers.ts'
 const headers = { Origin: `http://localhost:${process.env.E2E_PORT || 4173}` }
 const romeToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' })
 const rows = (page: Page) => page.getByRole('main').getByRole('link')
+const headings = (page: Page) => page.getByRole('main').getByRole('heading', { level: 2 })
 const ready = (page: Page) => expect(page.getByText('Un momento…')).toHaveCount(0)
 
 async function post(from: APIRequestContext, path: string, data: Record<string, unknown>) {
@@ -33,6 +34,7 @@ test('an empty day, then a full one, and every row opens its section', async ({ 
   await page.goto('/')
   await expect(page.getByText('Nessun impegno.')).toBeVisible()
   await expect(rows(page)).toHaveText([/^Niente da comprare/, /^Sei in pari/])
+  await expect(headings(page).last()).toHaveText('Spesa e conti')
   await shot(page, testInfo, 'oggi-vuoto')
 
   const marta = await self(page)
@@ -52,12 +54,19 @@ test('an empty day, then a full one, and every row opens its section', async ({ 
   await ready(page)
   const expected = [/^09:30\s*Mercato\s*Marta/, /^12:45/, /^15:30/, /Tutti$/, /^6 cose da comprare/, /^Devi €\s24,50 a Paolo/]
   await expect(rows(page)).toHaveText(expected)
+  await expect(headings(page).last()).toHaveText('Da non dimenticare')
   await shot(page, testInfo, 'oggi-senza-ricetta')
 
   await post(page.request, 'recipes', recipe)
   await page.reload()
   await ready(page)
-  await expect(rows(page)).toHaveText([...expected, /^Idea per oggi: Pasta alla Norma/])
+  await expect(rows(page)).toHaveText([...expected, /^Pasta alla Norma\s*Apri ricetta$/])
+  await expect(headings(page)).toHaveText([/./, 'Da non dimenticare', 'Idea per oggi'])
+  for (const [action, color] of [['Apri spesa', 'rgb(63, 107, 31)'], ['Apri conti', 'rgb(122, 46, 110)'], ['Apri ricetta', 'rgb(166, 61, 31)']] as const) {
+    await expect(page.getByText(action)).toHaveCSS('color', color)
+    await expect(page.getByText(action)).toHaveCSS('font-weight', '700')
+    await expect(rows(page).filter({ hasText: action }).locator('svg')).toHaveCSS('color', color)
+  }
   await shot(page, testInfo, 'oggi-pieno')
   await rows(page).last().scrollIntoViewIfNeeded()
   await shot(page, testInfo, 'oggi-pieno-fine')
@@ -67,9 +76,27 @@ test('an empty day, then a full one, and every row opens its section', async ({ 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
     await page.goBack()
   }
-  await page.getByRole('button', { name: 'Aggiungi' }).tap()
+  await page.getByRole('button', { name: 'Aggiungi evento' }).tap()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nuovo evento')
   problems.expectNone()
+})
+
+test('no line above the button when everything fits', async ({ page }) => {
+  await signIn(page)
+  const content = page.locator('.sheet-content')
+  for (const height of [839, 740, 741, 742, 743]) {
+    await page.setViewportSize({ width: 412, height })
+    await page.goto('/')
+    await ready(page)
+    await expect(page.getByText('Sei in pari')).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const { x, y, width, height: tall } = (await content.boundingBox())!
+    // Where the paper layer is opaque: the shadow under it must not show at all.
+    const clip = { x: x - 1, y: y + tall - 12, width: width + 2, height: 14 }
+    const shown = await page.screenshot({ clip })
+    await content.evaluate((el) => void (el.style.background = 'none'))
+    expect(shown.equals(await page.screenshot({ clip })), `height ${height}`).toBe(true)
+  }
 })
 
 test('waiting, failing and trying again', async ({ page }, testInfo) => {

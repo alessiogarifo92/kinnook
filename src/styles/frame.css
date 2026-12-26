@@ -86,10 +86,11 @@
   min-height: 0;
   margin: 0 calc(-1 * var(--space-2)); /* room for focus outlines, which the scroll container would cut */
   padding: var(--space-4) var(--space-2);
-  /* A shadow at the bottom while there is more below: at the end the first layer, which scrolls, covers the second. */
+  /* A shadow at the bottom while there is more below: at the end the first layer, which scrolls, covers the second.
+     The second is 1px smaller at the sides and the bottom: on fractional pixel ratios its edge would show as a line. */
   background:
     linear-gradient(transparent, var(--paper) 60%) bottom / 100% 32px no-repeat local,
-    linear-gradient(transparent, rgb(28 28 28 / 0.18)) bottom / 100% 14px no-repeat scroll;
+    linear-gradient(transparent, rgb(28 28 28 / 0.18)) center bottom 1px / calc(100% - 2px) 14px no-repeat scroll;
   overflow-y: auto;
   overscroll-behavior: contain;
 }

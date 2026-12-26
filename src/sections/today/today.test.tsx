@@ -40,25 +40,54 @@ const waiting = () => screen.queryAllByRole('status').length
 
 it('shows the events of today and what not to forget, each with its link', async () => {
   await open(full)
-  expect(headings()).toEqual(['Sabato 26 dicembre', 'Da non dimenticare'])
+  expect(headings()).toEqual(['Sabato 26 dicembre', 'Da non dimenticare', 'Idea per oggi'])
   expect(rows()).toEqual([
     ['09:30MercatoTutti', '/agenda/evento/e0/2026-12-26'],
     ['12:45DentistaLuca', '/agenda/evento/e1/2026-12-26'],
     ['2 cose da comprareApri spesa', '/spesa'],
     ['Devi €\u00a024,50 a LucaApri conti', '/conti'],
-    ['Idea per oggi: Pasta alla NormaApri ricetta', '/ricette/r1'],
+    ['Pasta alla NormaApri ricetta', '/ricette/r1'],
   ])
   expect(waiting()).toBe(0)
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
+it('gives each reminder the color and the icon of the section it opens', async () => {
+  await open(full)
+  const reminders = main().getAllByRole('link').slice(2)
+  expect(reminders.map((row) => row.dataset.section)).toEqual(['shopping', 'expenses', 'recipes'])
+  const tabs = within(screen.getByRole('navigation', { name: 'Sezioni' }))
+  expect(reminders.map((row) => row.firstElementChild!.outerHTML)).toEqual(
+    ['Spesa', 'Conti', 'Ricette'].map((name) => tabs.getByRole('link', { name }).firstElementChild!.outerHTML),
+  )
+})
+
 it('says so when there is nothing to do, and has no recipe row without recipes', async () => {
   await open(empty)
+  expect(headings()).toEqual(['Sabato 26 dicembre', 'Spesa e conti'])
   expect(screen.getByText('Nessun impegno.')).toBeTruthy()
   expect(rows()).toEqual([
     ['Niente da comprareApri spesa', '/spesa'],
     ['Sei in pariApri conti', '/conti'],
   ])
+})
+
+const owed = { ...settled, transfers: [{ from: 'm2', to: 'm1', cents: 500 }] }
+const others = { ...settled, transfers: [{ from: 'm2', to: 'm3', cents: 500 }] }
+it.each<[string, Routes, string]>([
+  ['something is to buy', { 'GET /items': [item] }, 'Da non dimenticare'],
+  ['the member owes', { 'GET /balances': owing }, 'Da non dimenticare'],
+  ['somebody owes the member', { 'GET /balances': owed }, 'Da non dimenticare'],
+  ['the list is late', { 'GET /items': pending }, 'Da non dimenticare'],
+  ['the balance is late', { 'GET /balances': pending }, 'Da non dimenticare'],
+  ['the list is missing', { 'GET /items': offline }, 'Da non dimenticare'],
+  ['the balance is missing', { 'GET /balances': offline }, 'Da non dimenticare'],
+  ['only others owe each other', { 'GET /balances': others }, 'Spesa e conti'],
+  ['everything is bought', { 'GET /items': [{ ...item, done: true }] }, 'Spesa e conti'],
+  ['only the recipes are late', { 'GET /recipes': pending }, 'Spesa e conti'],
+])('when %s, names the reminders accordingly', async (_, routes, title) => {
+  await open({ ...empty, ...routes })
+  expect(headings()).toEqual(['Sabato 26 dicembre', title])
 })
 
 it('counts one thing as one, and has a row for each debt', async () => {
@@ -81,13 +110,13 @@ it('suggests another recipe the day after, the same one on every phone', async (
   vi.setSystemTime(new Date('2026-12-27T09:00:00Z'))
   await open({ ...full, 'GET /events?from=2026-12-27&to=2026-12-27': { occurrences: [] }, 'GET /recipes': recipes })
   expect(headings()[0]).toBe('Domenica 27 dicembre')
-  expect(suggested()).toMatch(/^Idea per oggi: (Uno|Due|Tre)Apri ricetta$/)
+  expect(suggested()).toMatch(/^(Uno|Due|Tre)Apri ricetta$/)
   expect(suggested()).not.toBe(first)
 })
 
 it('adds an event with one tap', async () => {
   await open(full)
-  fireEvent.click(screen.getByRole('button', { name: 'Aggiungi' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Aggiungi evento' }))
   expect(window.location.pathname).toBe('/agenda/nuovo')
 })
 
@@ -102,6 +131,17 @@ it('shows what arrived when a part is late', async () => {
   await open({ ...full, 'GET /balances': pending })
   expect(waiting()).toBe(1)
   expect(rows()).toHaveLength(4)
+})
+
+it('has no title over nothing while only the recipes are on their way', async () => {
+  await open({ ...empty, 'GET /items': offline, 'GET /balances': offline, 'GET /recipes': pending })
+  expect(headings()).toEqual(['Sabato 26 dicembre'])
+  expect(waiting()).toBe(1)
+})
+
+it('shows the recipe in its own group when the rest is missing', async () => {
+  await open({ ...full, 'GET /items': offline, 'GET /balances': offline })
+  expect(headings()).toEqual(['Sabato 26 dicembre', 'Idea per oggi'])
 })
 
 it.each(['events', 'items', 'balances', 'recipes'])('says that the %s are missing, and tries only those again', async (name) => {

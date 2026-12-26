@@ -11,7 +11,7 @@ it('shows a loading state, then the app', async () => {
   stubApi({ 'GET /me': me })
   render(<App />)
   expect(screen.getByRole('status').textContent).toBe('Un momento…')
-  expect(await screen.findByRole('button', { name: 'Aggiungi' })).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Aggiungi evento' })).toBeTruthy()
   expect(screen.queryByRole('status')).toBeNull()
 })
 
@@ -22,7 +22,7 @@ it('explains a missing connection and retries on tap', async () => {
   expect(await screen.findByText(/senza connessione/)).toBeTruthy()
   routes['GET /me'] = me
   fireEvent.click(screen.getByRole('button', { name: 'Riprova' }))
-  expect(await screen.findByRole('button', { name: 'Aggiungi' })).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Aggiungi evento' })).toBeTruthy()
 })
 
 it('retries by itself when the connection is back', async () => {
@@ -32,7 +32,7 @@ it('retries by itself when the connection is back', async () => {
   await screen.findByText(/senza connessione/)
   routes['GET /me'] = me
   fireEvent(window, new Event('online'))
-  expect(await screen.findByRole('button', { name: 'Aggiungi' })).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Aggiungi evento' })).toBeTruthy()
 })
 
 it('explains a server error', async () => {
@@ -66,7 +66,7 @@ it('goes back to the welcome screen when any call finds the session ended', asyn
   const routes: Parameters<typeof stubApi>[0] = { 'GET /me': me, 'GET /items': signedOut }
   stubApi(routes)
   render(<App />)
-  await screen.findByRole('button', { name: 'Aggiungi' })
+  await screen.findByRole('button', { name: 'Aggiungi evento' })
   routes['GET /me'] = signedOut
   await act(async () => void (await api('/items').catch(() => {})))
   expect(await screen.findByRole('button', { name: 'Ho un invito' })).toBeTruthy()
@@ -80,11 +80,11 @@ it.each([
   const routes: Parameters<typeof stubApi>[0] = { 'GET /me': me, 'GET /items': answer }
   const calls = stubApi(routes)
   render(<App />)
-  await screen.findByRole('button', { name: 'Aggiungi' })
+  await screen.findByRole('button', { name: 'Aggiungi evento' })
   calls.length = 0
   await act(async () => void (await api('/items').catch(() => {})))
   expect(calls.map(({ route }) => route)).toEqual(['GET /items', 'GET /me'])
-  expect(screen.getByRole('button', { name: 'Aggiungi' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Aggiungi evento' })).toBeTruthy()
   expect(localStorage.getItem('kinnook.me')).not.toBeNull()
 })
 
@@ -118,7 +118,7 @@ describe('a device that was connected', () => {
   ])('opens %s', async (_, answer) => {
     await connect()
     await start(answer)
-    expect(screen.getByRole('button', { name: 'Aggiungi' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Aggiungi evento' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'La tua famiglia' }).textContent).toBe('M')
   })
 
@@ -139,9 +139,9 @@ describe('a device that was connected', () => {
       await connect()
       const before = waits.length
       await start(hanging)
-      expect(screen.queryByRole('button', { name: 'Aggiungi' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Aggiungi evento' })).toBeNull()
       await act(async () => waits[before]!.end.abort())
-      expect(screen.getByRole('button', { name: 'Aggiungi' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Aggiungi evento' })).toBeTruthy()
       expect([waits[0]!.ms, waits[before]!.ms]).toEqual([10_000, 3000])
     } finally {
       timeout.mockRestore()
@@ -163,7 +163,7 @@ describe('a device that was connected', () => {
     const routes: Parameters<typeof stubApi>[0] = { 'GET /me': me }
     stubApi(routes)
     render(<App />)
-    await screen.findByRole('button', { name: 'Aggiungi' })
+    await screen.findByRole('button', { name: 'Aggiungi evento' })
     routes['GET /me'] = signedOut
     await resume()
     expect(screen.getByText(/non è più collegato alla famiglia/)).toBeTruthy()
