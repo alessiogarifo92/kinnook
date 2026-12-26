@@ -31,8 +31,21 @@ All tables except `families` carry `family_id`; ids are random strings; times ar
 JSON under `/api`, session cookie, family id always taken from the session, never from the request.
 Without a session: `POST /families` (setup secret), `POST /recovery` and `/recovery/link` (recovery secret), `POST /join/preview` (reads an
 invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (with `memberId`: a re-join link),
-`DELETE /members/:id`, `POST /logout`, CRUD on `/items`, `/events`, `/expenses`,
+`DELETE /members/:id`, `POST /logout`, `/items` (below), CRUD on `/events`, `/expenses`,
 `/recipes`, `GET /balances`, `POST /recipes/:id/to-list`, `GET /ics/:token`.
+
+## Shopping list sync
+- `GET /items`: not deleted, and not checked off for more than a day. `POST /items` `{id, name, qty, aisle, at}`,
+  `PATCH /items/:id` `{done, at}`, `DELETE /items/:id`. `at` is when the user did it. Changes answer 204 also when they
+  change nothing, so a queue can be replayed.
+- The phone keeps the last answer and the unsent changes in localStorage, by family; both are deleted when the session
+  ends. Changes are sent in order from any screen; the list is read every 3 seconds, only while it is on screen.
+- Conflicts: for check-offs the last write wins by `at`, not by arrival, so a phone that was offline does not undo what
+  was done after. The phone dates a change later than the version it saw; the server counts a future `at` as now.
+  Deleting always wins, and a deleted id is never used again: undoing a deletion adds a new item.
+- Rows checked off or deleted more than 30 days ago are purged when something is added. A phone that repeats an addition
+  later than that would bring the item back.
+- Other modules add items with `addItems` in `worker/items.ts`: two queries for any number of items.
 
 ## Security
 - Tokens: 256 random bits, only the SHA-256 is stored. Invites expire in 7 days, single use.

@@ -5,6 +5,8 @@ const messages = new Map([
   ['signed_out', 'Questo telefono non è più collegato alla famiglia. Per rientrare chiedi un nuovo link a chi ne fa parte.'],
   ['too_many_attempts', 'Troppi tentativi. Riprova tra un quarto d’ora.'],
   ['invalid_name', 'Scrivi tutti i nomi, al massimo 40 lettere ciascuno.'],
+  ['invalid_item_name', 'Scrivi il nome del prodotto, al massimo 80 lettere.'],
+  ['invalid_quantity', 'Scrivi una quantità più corta, al massimo 30 lettere.'],
   ['wrong_setup_secret', 'Il codice di attivazione non è giusto.'],
   ['setup_disabled', 'Il codice di attivazione non è configurato su questo sito.'],
   ['wrong_recovery_secret', 'Il codice di recupero non è giusto.'],

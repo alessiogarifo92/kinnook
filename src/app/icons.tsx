@@ -53,6 +53,13 @@ export const PotIcon = () => (
   </Icon>
 )
 
+export const TrashIcon = () => (
+  <Icon>
+    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
+    <path d="M10 11v5M14 11v5" />
+  </Icon>
+)
+
 export const BackIcon = () => (
   <Icon>
     <path d="M15 5l-7 7 7 7" />

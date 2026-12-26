@@ -43,3 +43,13 @@ it.each([
   expect(error).toBeInstanceOf(ApiError)
   expect(error).toMatchObject({ status, code })
 })
+
+it('gives up when its signal says so', async () => {
+  vi.stubGlobal('fetch', (_: string, { signal }: RequestInit) =>
+    new Promise((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason))),
+  )
+  const controller = new AbortController()
+  const answer = api('/items', { signal: controller.signal }).catch((e: unknown) => e)
+  controller.abort()
+  expect(await answer).toMatchObject({ status: 0, code: 'offline' })
+})

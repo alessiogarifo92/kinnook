@@ -4,6 +4,7 @@ import type { AppEnv } from './env.ts'
 import { families } from './routes/families.ts'
 import { health } from './routes/health.ts'
 import { invites } from './routes/invites.ts'
+import { items } from './routes/items.ts'
 import { join } from './routes/join.ts'
 import { logout } from './routes/logout.ts'
 import { me } from './routes/me.ts'
@@ -31,6 +32,7 @@ app.route('/me', me)
 app.route('/logout', logout)
 app.route('/invites', invites)
 app.route('/members', members)
+app.route('/items', items)
 
 // Every error is `{ "error": "<code>" }` with a matching status; the client reads it in src/lib/api.ts.
 app.notFound((c) => c.json({ error: 'not_found' }, 404))

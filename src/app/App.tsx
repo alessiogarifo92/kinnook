@@ -4,6 +4,7 @@ import { Family } from '../family/Family.tsx'
 import { Join } from '../family/Join.tsx'
 import { Recovery } from '../family/Recovery.tsx'
 import { Welcome } from '../family/Welcome.tsx'
+import { ShoppingProvider } from '../sections/shopping/ShoppingProvider.tsx'
 import { errorMessage } from '../lib/messages.ts'
 import { Frame, PrimaryButton } from './Frame.tsx'
 import { NotFound } from './NotFound.tsx'
@@ -16,7 +17,9 @@ import { useAction } from './useAction.ts'
 export function App() {
   return (
     <SessionProvider>
-      <Shell />
+      <ShoppingProvider>
+        <Shell />
+      </ShoppingProvider>
     </SessionProvider>
   )
 }

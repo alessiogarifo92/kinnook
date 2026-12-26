@@ -38,6 +38,8 @@ run them in two checkouts at once.
 - `src/app/`: router, frame, tab bar, icons. Every screen is a `<Frame>` with one `<PrimaryButton>`.
 - `src/family/`: welcome, create, join, recovery and member screens. `useMe()` in `src/app/session.tsx` gives every
   section the member, the family and all members; `src/app/Member.tsx` has the avatar and the chip that show them.
+- `worker/items.ts`: rules of the shopping list, and `addItems` for the modules that add to it. `src/sections/shopping/store.ts`
+  is its copy on the phone: queue, polling, offline.
 - `src/app/Field.tsx`, `src/app/useAction.ts`, `src/styles/controls.css`: fields, button actions, rows and chips.
 - `src/lib/messages.ts`: the Italian text of every API error code.
 - `src/lib/api.ts`: the only way the app calls the API.

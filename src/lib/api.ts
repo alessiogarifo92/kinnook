@@ -11,17 +11,18 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown }
+type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal }
 
 /** Fired on `window` when a call finds that the session has ended. `/me` answers for itself (src/app/session.tsx). */
 export const SIGNED_OUT = 'kinnook:signed-out'
 
 /** Calls `/api{path}` and returns the JSON answer; anything else is thrown as an ApiError. */
-export async function api<T>(path: string, { method = 'GET', body }: Options = {}): Promise<T> {
+export async function api<T>(path: string, { method = 'GET', body, signal }: Options = {}): Promise<T> {
   let res: Response
   try {
     res = await fetch(`/api${path}`, {
       method,
+      ...(signal && { signal }),
       ...(body !== undefined && {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
