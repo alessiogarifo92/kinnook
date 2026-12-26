@@ -68,6 +68,31 @@ describe('day list', () => {
     expect(screen.getByText('Nessun impegno.')).toBeTruthy()
   })
 
+  it('moves on to the new day when it is left open past midnight, but not from a day that was chosen', async () => {
+    const next = 'GET /events?from=2026-12-28&to=2027-01-10'
+    await open('/agenda', { [next]: { occurrences: [] } })
+    const strip = within(screen.getByRole('group', { name: 'Giorni' }))
+    // The phone was asleep on Sunday night.
+    vi.setSystemTime(new Date('2026-12-26T23:00:00Z'))
+    act(() => void fireEvent(document, new Event('visibilitychange')))
+    expect(days()[0]).toBe('Domenica 27')
+    expect(strip.getByRole('button', { pressed: true, current: 'date' }).textContent).toBe('dom27')
+
+    tap('Sabato 26 dicembre')
+    vi.setSystemTime(new Date('2026-12-28T09:00:00Z'))
+    act(() => void fireEvent(document, new Event('visibilitychange')))
+    expect(days()[0]).toBe('Sabato 26')
+    expect(path()).toBe('/agenda/2026-12-26')
+  })
+
+  it('moves on also while it stays on screen', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: new Date('2026-12-26T22:59:30Z') })
+    await open('/agenda')
+    expect(days()[0]).toBe('Sabato 26')
+    act(() => void vi.advanceTimersByTime(60_000))
+    expect(days()[0]).toBe('Domenica 27')
+  })
+
   it('changes week', async () => {
     const later = { occurrences: [{ ...occurrence, date: '2027-01-02', title: 'Cinema' }] }
     await open('/agenda', { 'GET /events?from=2026-12-28&to=2027-01-10': later })
@@ -265,6 +290,53 @@ describe('event page', () => {
     ])
   })
 
+  it('shows the first day of a series even when it is today, without the choices for a new event', async () => {
+    await open('/agenda/evento/e2/2026-12-28/modifica/tutte', { [ON_SERIES]: { ...series, date: '2026-12-26' } })
+    expect(screen.getByLabelText<HTMLInputElement>('Primo giorno').value).toBe('2026-12-26')
+    expect(screen.queryByRole('group', { name: 'Quando' })).toBeNull()
+    for (const name of ['Oggi', 'Domani', 'Scegli']) expect(screen.queryByRole('button', { name })).toBeNull()
+    type('Primo giorno', '2026-12-27')
+    expect(screen.getByLabelText<HTMLInputElement>('Primo giorno').value).toBe('2026-12-27')
+  })
+
+  describe('warns that the cancelled days come back', () => {
+    const warning = () => screen.queryByText(/tornano in agenda/)
+    const change = (repeat: string) =>
+      open('/agenda/evento/e2/2026-12-28/modifica/tutte', { [ON_SERIES]: { ...series, repeat, repeatUntil: null } })
+
+    it.each(['weekly', 'daily'])('not when a %s series is moved: they move too', async (repeat) => {
+      await change(repeat)
+      type('Primo giorno', '2026-12-08')
+      expect(warning()).toBeNull()
+    })
+
+    it.each(['monthly', 'yearly'])('when a %s series is moved', async (repeat) => {
+      await change(repeat)
+      expect(warning()).toBeNull()
+      type('Primo giorno', '2026-12-08')
+      expect(warning()).toBeTruthy()
+      type('Primo giorno', series.date)
+      expect(warning()).toBeNull()
+    })
+
+    it('when it repeats in another way, but not when it stops', async () => {
+      await change('weekly')
+      tap('Ogni mese')
+      expect(warning()).toBeTruthy()
+      tap('Mai')
+      expect(warning()).toBeNull()
+      tap('Ogni settimana')
+      expect(warning()).toBeNull()
+    })
+
+    it('never for a new event', async () => {
+      await open('/agenda/nuovo')
+      tap('Ogni mese')
+      tap('Domani')
+      expect(warning()).toBeNull()
+    })
+  })
+
   it('deletes a single event after a confirmation', async () => {
     const calls = await open('/agenda/evento/e1/2026-12-26', { 'DELETE /events/e1': noContent })
     tap('Elimina')
@@ -305,6 +377,11 @@ describe('calendar link', () => {
     expect(writeText).toHaveBeenCalledWith(url)
     // The address of the page, which stays in the history, does not have it.
     expect(window.location.href).not.toContain(token)
+  })
+
+  it('says why a connected calendar may have stopped', async () => {
+    await open('/agenda/collega', { 'GET /calendar-link': { active: false } })
+    expect(screen.getByText(/non si aggiorna più.*collegalo di nuovo/)).toBeTruthy()
   })
 
   it('is replaced only after a warning', async () => {

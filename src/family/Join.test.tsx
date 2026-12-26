@@ -214,6 +214,7 @@ it('lets an existing member back in and offers to log out the other devices', as
   await screen.findByRole('heading', { name: 'Rientra nella famiglia Rossi' })
   expect(screen.queryByLabelText('Il tuo nome')).toBeNull()
   expect(screen.getByText(/rientrato con un link tuo, o di chi hai invitato.*nuovo link/)).toBeTruthy()
+  expect(screen.getByText(/calendario smette di aggiornarsi.*collegarlo di nuovo/)).toBeTruthy()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Disconnetti gli altri miei telefoni' }))
   tapJoin('Entra come Luca')
   await screen.findByText('Sezione in arrivo')

@@ -166,6 +166,9 @@ export function Join() {
               Utile se ne hai perso uno. Chi è rientrato con un link tuo, o di chi hai invitato, avrà bisogno di un nuovo
               link, e gli inviti della famiglia non ancora usati smettono di funzionare.
             </p>
+            <p className="hint">
+              Anche il tuo calendario smette di aggiornarsi: crea poi un nuovo link nell’Agenda per collegarlo di nuovo.
+            </p>
           </>
         ) : (
           <Field label="Il tuo nome" name="name" maxLength={40} autoComplete="given-name" />

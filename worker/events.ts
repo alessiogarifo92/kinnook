@@ -16,6 +16,13 @@ export type Occurrence = {
   memberIds: string[]
 }
 
+// Far enough for a grandparent's birthday; anything else is a year typed halfway.
+const FIRST_DATE = '1900-01-01'
+const LAST_DATE = '2199-12-31'
+
+export const isEventDate = (value: unknown): value is string =>
+  typeof value === 'string' && isDate(value) && value >= FIRST_DATE && value <= LAST_DATE
+
 type EventRow = Schedule & { id: string; title: string; time: string | null; memberIds: string }
 
 const COLUMNS = `e.id, e.title, e.date, e.time, e.repeat, e.repeat_until AS repeatUntil,
@@ -24,16 +31,23 @@ const CANCELLED =
   '(SELECT json_group_array(date ORDER BY date) FROM event_exceptions WHERE family_id = e.family_id AND event_id = e.id)'
 
 /**
+ * SQL subquery: the events of the family ?1 that may happen between ?2 and ?3. Events that do not repeat are found by
+ * date and series apart, so that the query does not read all the past. The `+` keeps SQLite
+ * from looking for the series by date, which would.
+ */
+export const SHOWN_EVENTS = `(
+  SELECT * FROM events WHERE family_id = ?1 AND repeat IS NULL AND date BETWEEN ?2 AND ?3
+  UNION ALL SELECT * FROM events WHERE family_id = ?1 AND repeat IS NOT NULL AND repeat_until IS NULL AND +date <= ?3
+  UNION ALL SELECT * FROM events WHERE family_id = ?1 AND repeat IS NOT NULL AND repeat_until >= ?2 AND date <= ?3
+)`
+
+/**
  * What happens in a family between two days, both included, in the order to show it. Dates and times are local to the
  * family. For a single day pass it twice.
  */
 export async function loadOccurrences(db: D1Database, familyId: string, from: string, to: string): Promise<Occurrence[]> {
   const { results } = await db
-    .prepare(
-      `SELECT ${COLUMNS}, ${CANCELLED} AS cancelled FROM events e
-       WHERE e.family_id = ?1 AND e.date <= ?3
-         AND (e.date >= ?2 OR (e.repeat IS NOT NULL AND (e.repeat_until IS NULL OR e.repeat_until >= ?2)))`,
-    )
+    .prepare(`SELECT ${COLUMNS}, ${CANCELLED} AS cancelled FROM ${SHOWN_EVENTS} e`)
     .bind(familyId, from, to)
     .all<EventRow & { cancelled: string }>()
 
@@ -53,7 +67,7 @@ const sortKey = ({ date, time, title }: Occurrence) => `${date} ${time ?? '00:00
 
 /** The event that happens on a day. A day that is cancelled, or on which it never happens, is a 404. */
 export async function loadEventOn(db: D1Database, familyId: string, id: string, date: string) {
-  if (!isDate(date)) throw apiError(404, 'event_not_found')
+  if (!isEventDate(date)) throw apiError(404, 'event_not_found')
   const row = await db
     .prepare(
       `SELECT ${COLUMNS} FROM events e
@@ -66,17 +80,19 @@ export async function loadEventOn(db: D1Database, familyId: string, id: string, 
   return { ...row, memberIds: JSON.parse(row.memberIds) as string[] }
 }
 
-/** Every event of a family for its calendar feed. */
-export async function loadFeedEvents(db: D1Database, familyId: string): Promise<FeedEvent[]> {
+/** The events of a family for its calendar feed, without what ended more than a year ago. */
+export async function loadFeedEvents(db: D1Database, familyId: string, now: Date): Promise<FeedEvent[]> {
+  // Only compared: it may be a 29 February that does not exist.
+  const aYearAgo = `${now.getUTCFullYear() - 1}${now.toISOString().slice(4, 10)}`
   const { results } = await db
     .prepare(
       `SELECT e.id, e.title, e.date, e.time, e.repeat, e.repeat_until AS repeatUntil, ${CANCELLED} AS cancelled,
          (SELECT json_group_array(m.name ORDER BY m.rowid)
           FROM event_members em JOIN members m ON m.family_id = em.family_id AND m.id = em.member_id
           WHERE em.family_id = e.family_id AND em.event_id = e.id) AS who
-       FROM events e WHERE e.family_id = ? ORDER BY e.date, e.id`,
+       FROM ${SHOWN_EVENTS} e ORDER BY e.date, e.id`,
     )
-    .bind(familyId)
+    .bind(familyId, aYearAgo, LAST_DATE)
     .all<Schedule & { id: string; title: string; time: string | null; cancelled: string; who: string }>()
   return results.map((row) => ({
     ...row,
@@ -115,18 +131,32 @@ export async function createEvent(db: D1Database, familyId: string, input: Event
   return id
 }
 
-/** Changes every occurrence. The cancelled ones stay so, except where the event is moved on purpose. */
+/**
+ * Changes every occurrence. When a daily or weekly series is moved, its cancelled days move with it. When any other is
+ * moved, or the rhythm changes, no day corresponds to them any more: they are forgotten, and the form says so.
+ */
 export async function updateEvent(db: D1Database, familyId: string, id: string, input: EventInput) {
   const { title, date, time, repeat, repeatUntil } = input
   const members = JSON.stringify(input.memberIds)
-  const results = await db.batch([
+  const stored = 'FROM events WHERE family_id = ?1 AND id = ?2'
+  const moved = `family_id = ?1 AND event_id = ?2 AND ${MEMBERS_ACTIVE} AND EXISTS (SELECT 1 ${stored} AND date <> ?4)`
+  const [, , , updated] = await db.batch([
     db
       .prepare(
-        `DELETE FROM event_exceptions WHERE family_id = ?1 AND event_id = ?2 AND ${MEMBERS_ACTIVE} AND (
-           ?5 IS NULL OR (date = ?4 AND date <> (SELECT date FROM events WHERE family_id = ?1 AND id = ?2))
+        `DELETE FROM event_exceptions WHERE family_id = ?1 AND event_id = ?2 AND ${MEMBERS_ACTIVE} AND EXISTS (
+           SELECT 1 ${stored} AND (repeat IS NOT ?5 OR (date <> ?4 AND repeat NOT IN ('daily', 'weekly')))
          )`,
       )
       .bind(familyId, id, members, date, repeat),
+    // Two steps, by way of a far future: in one, a day could land on another that has not moved yet, which is an error.
+    db.prepare(`UPDATE event_exceptions SET date = date(date, '+1000000 days') WHERE ${moved}`).bind(familyId, id, members, date),
+    db
+      .prepare(
+        `UPDATE event_exceptions
+         SET date = date(date, '-1000000 days', (SELECT CAST(julianday(?4) - julianday(date) AS INTEGER) ${stored}) || ' days')
+         WHERE ${moved}`,
+      )
+      .bind(familyId, id, members, date),
     db
       .prepare(
         `UPDATE events SET title = ?4, date = ?5, time = ?6, end_date = ?5, end_time = NULL, all_day = ?6 IS NULL,
@@ -137,7 +167,7 @@ export async function updateEvent(db: D1Database, familyId: string, id: string, 
     db.prepare(`DELETE FROM event_members WHERE family_id = ?1 AND event_id = ?2 AND ${MEMBERS_ACTIVE}`).bind(familyId, id, members),
     linkMembers(db, familyId, id, members),
   ])
-  if (results[1]!.meta.changes === 0) throw await refusal(db, familyId, id)
+  if (updated!.meta.changes === 0) throw await refusal(db, familyId, id)
 }
 
 export async function deleteEvent(db: D1Database, familyId: string, id: string) {

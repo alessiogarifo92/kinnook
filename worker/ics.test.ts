@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildCalendar, escapeText, foldLine, type FeedEvent } from './ics.ts'
 
 const NOW = new Date('2026-12-26T10:00:00.000Z')
@@ -71,6 +71,16 @@ describe('recurrence', () => {
   })
 })
 
+it('creates one formatter, whatever the number of events: they are what costs most', () => {
+  const format = vi.spyOn(Intl, 'DateTimeFormat')
+  try {
+    build(...Array.from({ length: 50 }, (_, i) => ({ ...dentist, id: `e${i}`, repeat: 'weekly' as const, repeatUntil: '2027-03-22' })))
+    expect(format).toHaveBeenCalledTimes(1)
+  } finally {
+    format.mockRestore()
+  }
+})
+
 describe('text', () => {
   it('escapes what has a meaning in the format', () => {
     expect(escapeText('Pane; latte, uova \\ "ok": sì\r\nBEGIN:VEVENT\nx')).toBe(
@@ -88,7 +98,7 @@ describe('text', () => {
     expect(text.match(/^UID:/gm)).toHaveLength(1)
   })
 
-  it.each(['a'.repeat(300), 'è'.repeat(120), '👨‍👩‍👧 cena '.repeat(30), 'a'.repeat(74) + 'è'])(
+  it.each(['a'.repeat(300), 'è'.repeat(120), '👨‍👩‍👧 cena '.repeat(30), 'a'.repeat(74) + 'è', 'è'.repeat(34), '€'.repeat(23), '👨‍👩‍👧'.repeat(4)])(
     'folds long lines at 75 bytes without cutting a character',
     (value) => {
       const line = `SUMMARY:${value}`
@@ -101,6 +111,16 @@ describe('text', () => {
   )
 
   it('does not fold a line of exactly 75 bytes', () => {
-    expect(foldLine('a'.repeat(75))).toBe('a'.repeat(75))
+    for (const line of ['a'.repeat(75), 'è'.repeat(37) + 'a', '€'.repeat(25), '']) expect(foldLine(line)).toBe(line)
+  })
+
+  it('does not go through a short line character by character', () => {
+    const characters = vi.spyOn(String.prototype, Symbol.iterator)
+    try {
+      foldLine('DTSTART;TZID=Europe/Rome:20270111T170000')
+      expect(characters).not.toHaveBeenCalled()
+    } finally {
+      characters.mockRestore()
+    }
   })
 })

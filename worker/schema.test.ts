@@ -147,6 +147,12 @@ describe('expenses', () => {
   })
 })
 
+it('keeps where a calendar link comes from', async () => {
+  const lineage = env.DB.prepare("SELECT ics_token_lineage FROM members WHERE id = 'm1'")
+  expect(await lineage.first('ics_token_lineage')).toBe('[]')
+  await expect(env.DB.prepare("UPDATE members SET ics_token_lineage = 'm2' WHERE id = 'm1'").run()).rejects.toThrow(/CHECK/)
+})
+
 it('reads the active items of a family through an index', async () => {
   const { results } = await env.DB.prepare(
     "EXPLAIN QUERY PLAN SELECT * FROM items WHERE family_id = 'f1' AND deleted_at IS NULL AND done_at IS NULL",

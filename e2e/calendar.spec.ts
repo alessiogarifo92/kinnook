@@ -58,6 +58,18 @@ test('create, change and delete events, and read them from a calendar app', asyn
   await expect(page.getByRole('link', { name: 'Tutto il giorno Nuoto, gara' })).toBeVisible()
   await expect(swimming).toHaveCount(0)
 
+  // Every time: the first day of the series, and a warning when another rhythm brings the changed days back.
+  await page.goto(`/agenda/${romeDate(15)}`)
+  await swimming.tap()
+  await tap(page, 'Modifica')
+  await tap(page, 'Tutte le volte')
+  await expect(page.getByLabel('Primo giorno')).toHaveValue(romeDate(1))
+  await expect(page.getByRole('button', { name: 'Domani' })).toHaveCount(0)
+  await shot(page, testInfo, 'agenda-modifica-serie')
+  await tap(page, 'Ogni mese')
+  await page.getByText(/tornano in agenda/).scrollIntoViewIfNeeded()
+  await shot(page, testInfo, 'agenda-modifica-serie-ritmo')
+
   // And the one of the week after that is deleted.
   await page.goto(`/agenda/${romeDate(15)}`)
   await swimming.tap()

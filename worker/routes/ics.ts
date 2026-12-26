@@ -17,7 +17,8 @@ ics.get('/:token', async (c) => {
     .first<{ id: string; name: string; timezone: string }>()
   if (!family) throw apiError(404, 'not_found')
 
-  const events = await loadFeedEvents(c.env.DB, family.id)
-  const calendar = buildCalendar({ name: family.name, timezone: family.timezone, events, now: new Date() })
+  const now = new Date()
+  const events = await loadFeedEvents(c.env.DB, family.id, now)
+  const calendar = buildCalendar({ name: family.name, timezone: family.timezone, events, now })
   return c.body(calendar, 200, { 'Content-Type': 'text/calendar; charset=utf-8' })
 })

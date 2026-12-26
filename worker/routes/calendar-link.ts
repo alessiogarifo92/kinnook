@@ -13,13 +13,15 @@ calendarLink.get('/', async (c) => {
   return c.json({ active: active === 1 })
 })
 
-// Creates the link; the one this member had before stops working.
+// Creates the link; the one this member had before stops working. Reading the session again while saving leaves no link to
+// a member removed in the meantime, not even as somebody else.
 calendarLink.post('/', async (c) => {
   const token = newToken()
   const { meta } = await c.env.DB.prepare(
-    'UPDATE members SET ics_token_hash = ? WHERE family_id = ? AND id = ? AND removed_at IS NULL',
+    `UPDATE members SET ics_token_hash = ?1, ics_token_lineage = s.lineage FROM sessions s
+     WHERE s.token_hash = ?2 AND members.family_id = s.family_id AND members.id = s.member_id AND members.removed_at IS NULL`,
   )
-    .bind(await hashToken(token), c.get('familyId'), c.get('memberId'))
+    .bind(await hashToken(token), c.get('sessionHash'))
     .run()
   if (meta.changes === 0) throw apiError(401, 'signed_out')
   return c.json({ token }, 201)

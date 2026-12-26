@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { loadOccurrences } from '../events.ts'
+import { loadOccurrences, SHOWN_EVENTS } from '../events.ts'
 import { call, createMember, createTwoFamilies, type TestMember } from '../test/families.ts'
 
 type Event = Record<string, unknown>
@@ -65,6 +65,18 @@ describe('creating and listing', () => {
     expect(await days(ours, '2027-01-01', '2027-02-28')).toEqual(['2027-01-11 Nuoto', '2027-01-18 Nuoto'])
   })
 
+  it('does not read the events of other days', async () => {
+    const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN SELECT e.id FROM ${SHOWN_EVENTS} e`)
+      .bind('f', '2027-01-01', '2027-01-31')
+      .all<{ detail: string }>()
+    const reads = results.map(({ detail }) => detail).filter((detail) => /SEARCH|SCAN events/.test(detail))
+    expect(reads).toEqual([
+      expect.stringMatching(/events_date \(family_id=\? AND date>\? AND date<\?\)/),
+      expect.stringMatching(/events_series \(family_id=\? AND repeat_until=\?/),
+      expect.stringMatching(/events_series \(family_id=\? AND repeat_until>\?/),
+    ])
+  })
+
   it.each([
     ['title', { title: '  ' }, 'invalid_title'],
     ['title', { title: 'a'.repeat(101) }, 'invalid_title'],
@@ -125,7 +137,7 @@ describe('one occurrence', () => {
     expect(await (await ours.call(at(id, '2027-01-18'))).json()).toEqual({ id, ...lesson(ours, { repeatUntil: '2027-03-01' }) })
   })
 
-  it.each(['2027-01-12', '2027-01-04', '2027-02-30', 'oggi'])('does not exist on %s', async (date) => {
+  it.each(['2027-01-12', '2027-01-04', '2027-02-30', '2200-01-06', 'oggi'])('does not exist on %s', async (date) => {
     const { ours } = await createTwoFamilies()
     const id = await create(ours)
     const body = lesson(ours)
@@ -198,16 +210,53 @@ describe('the whole event', () => {
     ])
   })
 
-  it('comes back on a cancelled day when it is moved there or stops repeating', async () => {
-    const { ours } = await createTwoFamilies()
-    const id = await create(ours)
+  it.each([
+    ['later', '2027-01-13', ['2027-01-13', '2027-01-27']],
+    ['earlier', '2027-01-08', ['2027-01-08', '2027-01-22']],
+    ['by a whole week', '2027-01-18', ['2027-01-18']],
+  ])('takes the cancelled days along when a weekly one is moved %s', async (_, date, expected) => {
+    const { ours, theirs } = await createTwoFamilies()
+    const [id, other] = [await create(ours), await create(theirs)]
     await cancel(ours, id, '2027-01-18')
-    await put(ours, id, { date: '2027-01-18' })
-    expect(await days(ours, '2027-01-11', '2027-01-18')).toEqual(['2027-01-18 Nuoto'])
+    await cancel(theirs, other, '2027-01-18')
+    expect((await put(ours, id, { date })).status).toBe(204)
+    expect(await days(ours, '2027-01-01', '2027-01-28')).toEqual(expected.map((day) => `${day} Nuoto`))
+    expect(await stored(ours.familyId)).toEqual({ events: 1, members: 1, exceptions: 1 })
+    expect(await days(theirs, '2027-01-11', '2027-01-25')).toEqual(['2027-01-11 Nuoto', '2027-01-25 Nuoto'])
+  })
 
-    await cancel(ours, id, '2027-01-18')
-    await put(ours, id, { date: '2027-01-18', repeat: null })
-    expect(await days(ours, '2027-01-11', '2027-01-25')).toEqual(['2027-01-18 Nuoto'])
+  // Each cancelled day lands on the place of another one.
+  it.each([
+    ['2027-01-12', ['2027-01-12', '2027-01-16']],
+    ['2027-01-10', ['2027-01-10', '2027-01-14', '2027-01-15', '2027-01-16']],
+  ])('takes cancelled days in a row along when a daily one is moved to %s', async (date, expected) => {
+    const { ours } = await createTwoFamilies()
+    const id = await create(ours, { repeat: 'daily' })
+    for (const day of ['2027-01-12', '2027-01-13', '2027-01-14']) await cancel(ours, id, day)
+    expect((await put(ours, id, { date, repeat: 'daily' })).status).toBe(204)
+    expect(await days(ours, '2027-01-01', '2027-01-16')).toEqual(expected.map((day) => `${day} Nuoto`))
+  })
+
+  it.each([
+    ['a monthly one is moved', 'monthly', { date: '2027-01-12', repeat: 'monthly' }, ['2027-01-12', '2027-02-12']],
+    ['a yearly one is moved', 'yearly', { date: '2027-01-12', repeat: 'yearly' }, ['2027-01-12']],
+    ['the rhythm changes', 'weekly', { repeat: 'monthly' }, ['2027-01-11', '2027-02-11']],
+    ['it stops repeating', 'weekly', { repeat: null }, ['2027-01-11']],
+  ])('forgets the cancelled days when %s', async (_, repeat, change, expected) => {
+    const { ours } = await createTwoFamilies()
+    const id = await create(ours, { repeat })
+    await cancel(ours, id, '2027-01-11')
+    expect((await put(ours, id, change)).status).toBe(204)
+    expect(await days(ours, '2027-01-01', '2027-02-28')).toEqual(expected.map((day) => `${day} Nuoto`))
+    expect(await stored(ours.familyId)).toEqual({ events: 1, members: 1, exceptions: 0 })
+  })
+
+  it('keeps the cancelled days of a monthly one that is not moved', async () => {
+    const { ours } = await createTwoFamilies()
+    const id = await create(ours, { repeat: 'monthly' })
+    await cancel(ours, id, '2027-01-11')
+    await put(ours, id, { title: 'Affitto', repeat: 'monthly', repeatUntil: '2027-03-11' })
+    expect(await days(ours, '2027-01-01', '2027-02-28')).toEqual(['2027-02-11 Affitto'])
   })
 
   it('stays as it is when the change is refused', async () => {
@@ -216,6 +265,7 @@ describe('the whole event', () => {
     await cancel(ours, id, '2027-01-18')
     const res = await put(ours, id, { title: 'Corsa', repeat: null, memberIds: [ours.memberId, theirs.memberId] })
     await expectError(res, 404, 'member_not_found')
+    await expectError(await put(ours, id, { date: '2027-01-12', memberIds: [theirs.memberId] }), 404, 'member_not_found')
     await expectError(await put(ours, id, { title: '' }), 400, 'invalid_title')
     expect(await days(ours, '2027-01-11', '2027-01-25')).toEqual(['2027-01-11 Nuoto', '2027-01-25 Nuoto'])
     expect(await stored(ours.familyId)).toEqual({ events: 1, members: 1, exceptions: 1 })

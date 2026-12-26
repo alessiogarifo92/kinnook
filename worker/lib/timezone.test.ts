@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { localToUtc, vtimezone } from './timezone.ts'
+import { localToUtc, offsetOf, vtimezone } from './timezone.ts'
+
+const rome = offsetOf('Europe/Rome')
 
 describe('localToUtc in Europe/Rome', () => {
   it.each([
@@ -14,13 +16,13 @@ describe('localToUtc in Europe/Rome', () => {
     ['just after the clocks go back', '2027-10-31', '03:00', '2027-10-31T02:00:00.000Z'],
     ['the evening of a change', '2027-10-31', '20:00', '2027-10-31T19:00:00.000Z'],
   ])('%s', (_, date, time, expected) => {
-    expect(localToUtc(date, time, 'Europe/Rome').toISOString()).toBe(expected)
+    expect(localToUtc(date, time, rome).toISOString()).toBe(expected)
   })
 })
 
 describe('vtimezone', () => {
   it('describes Europe/Rome with the European rule', () => {
-    expect(vtimezone('Europe/Rome', 2026)).toEqual([
+    expect(vtimezone('Europe/Rome', 2026, rome)).toEqual([
       'BEGIN:VTIMEZONE',
       'TZID:Europe/Rome',
       'BEGIN:DAYLIGHT',
@@ -40,14 +42,14 @@ describe('vtimezone', () => {
   })
 
   it('gives the same rule whatever the year', () => {
-    for (let year = 2027; year < 2040; year++) expect(vtimezone('Europe/Rome', year)).toEqual(vtimezone('Europe/Rome', 2026))
+    for (let year = 2027; year < 2040; year++) expect(vtimezone('Europe/Rome', year, rome)).toEqual(vtimezone('Europe/Rome', 2026, rome))
   })
 
   it('works for a rule that counts from the start of the month, and for a zone without changes', () => {
-    expect(vtimezone('America/New_York', 2026)).toEqual(
+    expect(vtimezone('America/New_York', 2026, offsetOf('America/New_York'))).toEqual(
       expect.arrayContaining(['RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU', 'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU', 'DTSTART:19700308T020000']),
     )
-    expect(vtimezone('Asia/Tokyo', 2026)).toEqual([
+    expect(vtimezone('Asia/Tokyo', 2026, offsetOf('Asia/Tokyo'))).toEqual([
       'BEGIN:VTIMEZONE', 'TZID:Asia/Tokyo', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0900',
       'TZOFFSETTO:+0900', 'END:STANDARD', 'END:VTIMEZONE',
     ])

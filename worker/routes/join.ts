@@ -103,6 +103,14 @@ join.post('/', async (c) => {
          ))
        )`,
     ).bind(invite, now, await currentSessionHash(c), logOutOthers),
+    // The calendar links created on those devices go with them.
+    DB.prepare(
+      `UPDATE members SET ics_token_hash = NULL WHERE ?3 AND EXISTS (
+         SELECT 1 ${usable} AND family_id = members.family_id AND (
+           member_id = members.id OR member_id IN (SELECT value FROM json_each(members.ics_token_lineage))
+         )
+       )`,
+    ).bind(invite, now, logOutOthers),
     // Links that whoever held those devices may have prepared go with them.
     DB.prepare(
       `DELETE FROM invites WHERE ?3 AND used_at IS NULL AND token_hash <> ?1

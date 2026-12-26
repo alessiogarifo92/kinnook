@@ -1,6 +1,7 @@
 import { NotFound } from '../../app/NotFound.tsx'
 import { useMe } from '../../app/session.tsx'
-import { isDate, today } from '../../lib/dates.ts'
+import { useToday } from '../../app/useToday.ts'
+import { isDate } from '../../lib/dates.ts'
 import { Agenda } from './Agenda.tsx'
 import { CalendarLink } from './CalendarLink.tsx'
 import { EventPage } from './EventPage.tsx'
@@ -12,9 +13,10 @@ import { NewEvent } from './NewEvent.tsx'
  */
 export function Calendar({ segments }: { segments: string[] }) {
   const { family } = useMe()
-  const [first = today(family.timezone), second, third, ...rest] = segments
+  const today = useToday(family.timezone)
+  const [first = today, second, third, ...rest] = segments
 
-  if (isDate(first) && second === undefined) return <Agenda day={first} />
+  if (isDate(first) && second === undefined) return <Agenda day={first} today={today} />
   if (first === 'nuovo' && third === undefined && (second === undefined || isDate(second))) return <NewEvent day={second} />
   if (first === 'collega' && second === undefined) return <CalendarLink />
   if (first === 'evento' && second !== undefined && third !== undefined && isDate(third)) {

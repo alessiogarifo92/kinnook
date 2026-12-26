@@ -28,6 +28,14 @@ async function redeem(token: string, body: object = {}): Promise<TestMember> {
 const remove = async (by: TestMember, member: TestMember) =>
   expect((await by.call(`/members/${member.memberId}`, { method: 'DELETE' })).status).toBe(204)
 const meStatus = async (device: TestMember) => (await device.call('/me')).status
+/** Creates the calendar link of the member of this device, in place of the one they had. */
+async function calendarLink(by: TestMember) {
+  const res = await by.call('/calendar-link', { method: 'POST' })
+  expect(res.status).toBe(201)
+  return (await res.json<{ token: string }>()).token
+}
+const feedStatus = async (token: string) => (await call(`/ics/${token}`)).status
+const hasLink = async (member: TestMember) => (await (await member.call('/calendar-link')).json<{ active: boolean }>()).active
 const joinStatus = async (token: string) => (await call('/join', { method: 'POST', body: { token, name: 'X' } })).status
 
 async function martaAndLuca() {
@@ -112,12 +120,50 @@ describe('removing a member', () => {
     expect(await joinStatus(kept)).toBe(200)
   })
 
+  it('turns off their calendar link, and the one they created as somebody else', async () => {
+    const { marta, luca } = await martaAndLuca()
+    const hidden = await redeem(await invite(luca, marta.memberId))
+    const links = [await calendarLink(luca), await calendarLink(hidden)]
+    await remove(marta, luca)
+    for (const link of links) expect(await feedStatus(link)).toBe(404)
+    // Marta is told that there is no link any more, and can create it again.
+    expect(await hasLink(marta)).toBe(false)
+    expect(await feedStatus(await calendarLink(marta))).toBe(200)
+  })
+
+  it('turns off the calendar links created through a guest or a chain of re-joins', async () => {
+    const { marta, luca } = await martaAndLuca()
+    const anna = await createMember(marta.familyId, 'Anna')
+    const guest = await redeem(await invite(luca))
+    const asMarta = await redeem(await invite(guest, marta.memberId))
+    const asAnna = await redeem(await invite(asMarta, anna.memberId))
+    const links = [await calendarLink(asMarta), await calendarLink(asAnna)]
+    // The session that created the link may be over by then.
+    await asAnna.call('/logout', { method: 'POST' })
+    await remove(marta, luca)
+    for (const link of links) expect(await feedStatus(link)).toBe(404)
+  })
+
+  it('leaves the other calendar links on: of who they invited, of the others, of another family', async () => {
+    const { ours, theirs } = await createTwoFamilies()
+    const luca = await createMember(ours.familyId, 'Luca')
+    // Marta's own link takes the place of the one Luca had created in her name.
+    await calendarLink(await redeem(await invite(luca, ours.memberId)))
+    const links = [await calendarLink(await redeem(await invite(luca))), await calendarLink(ours), await calendarLink(theirs)]
+    await remove(ours, luca)
+    for (const link of links) expect(await feedStatus(link)).toBe(200)
+  })
+
   it('cancels nothing when it is refused', async () => {
     const { marta, luca } = await martaAndLuca()
     await remove(marta, luca)
     const token = await invite(marta)
+    // Not even a link that still names him.
+    const link = await calendarLink(marta)
+    await env.DB.prepare('UPDATE members SET ics_token_lineage = ? WHERE id = ?').bind(JSON.stringify([luca.memberId]), marta.memberId).run()
     expect((await marta.call(`/members/${luca.memberId}`, { method: 'DELETE' })).status).toBe(404)
     expect(await joinStatus(token)).toBe(200)
+    expect(await feedStatus(link)).toBe(200)
   })
 })
 
@@ -154,6 +200,26 @@ describe('logging out the other devices', () => {
     for (const device of [back, luca, guest]) expect(await meStatus(device)).toBe(200)
   })
 
+  it('turns off the calendar links they had created, as the member or as somebody else', async () => {
+    const { ours, theirs } = await createTwoFamilies()
+    const luca = await createMember(ours.familyId, 'Luca')
+    const anna = await createMember(ours.familyId, 'Anna')
+    const off = [await calendarLink(ours), await calendarLink(await redeem(await invite(ours, luca.memberId)))]
+    const on = [await calendarLink(anna), await calendarLink(theirs)]
+    const back = await redeem(await invite(luca, ours.memberId), { logOutOthers: true })
+    for (const link of off) expect(await feedStatus(link)).toBe(404)
+    for (const link of on) expect(await feedStatus(link)).toBe(200)
+    expect(await hasLink(back)).toBe(false)
+  })
+
+  it('leaves the calendar links on when it is not asked, or asked by a new person', async () => {
+    const { marta, luca } = await martaAndLuca()
+    const links = [await calendarLink(marta), await calendarLink(await redeem(await invite(marta, luca.memberId)))]
+    await redeem(await invite(marta, marta.memberId))
+    await redeem(await invite(marta), { logOutOthers: true })
+    for (const link of links) expect(await feedStatus(link)).toBe(200)
+  })
+
   it('leaves those sessions alone when it is not asked', async () => {
     const { marta, luca } = await martaAndLuca()
     const lucaBack = await redeem(await invite(marta, luca.memberId))
@@ -172,14 +238,14 @@ describe('logging out the other devices', () => {
 })
 
 describe('a member removed while their request runs', () => {
-  /** The database as `by` sees it when `meanwhile` happens between the session check and the first insert. */
-  const interrupted = (meanwhile: () => Promise<void>) =>
+  /** The database as `by` sees it when `meanwhile` happens between the session check and the statement that starts with `first`. */
+  const interrupted = (first: string, meanwhile: () => Promise<void>) =>
     new Proxy(env.DB, {
       get(db, key: keyof D1Database) {
         if (key !== 'prepare') return db[key].bind(db)
         return (sql: string) => {
           const statement = db.prepare(sql)
-          if (!sql.startsWith('INSERT INTO invites')) return statement
+          if (!sql.startsWith(first)) return statement
           return {
             bind: (...values: unknown[]) => ({
               run: async () => {
@@ -198,10 +264,22 @@ describe('a member removed while their request runs', () => {
     const res = await app.request(
       `${ORIGIN}/api/invites`,
       { method: 'POST', body, headers: { Origin: ORIGIN, Cookie: luca.cookie } },
-      { ...env, DB: interrupted(() => remove(marta, luca)) },
+      { ...env, DB: interrupted('INSERT INTO invites', () => remove(marta, luca)) },
     )
     expect(res.status).toBe(401)
     const left = env.DB.prepare('SELECT count(*) AS n FROM invites WHERE family_id = ?').bind(marta.familyId)
     expect(await left.first('n')).toBe(0)
+  })
+
+  it('cannot create a calendar link as somebody else', async () => {
+    const { marta, luca } = await martaAndLuca()
+    const hidden = await redeem(await invite(luca, marta.memberId))
+    const res = await app.request(
+      `${ORIGIN}/api/calendar-link`,
+      { method: 'POST', headers: { Origin: ORIGIN, Cookie: hidden.cookie } },
+      { ...env, DB: interrupted('UPDATE members SET ics_token_hash', () => remove(marta, luca)) },
+    )
+    expect(res.status).toBe(401)
+    expect(await hasLink(marta)).toBe(false)
   })
 })

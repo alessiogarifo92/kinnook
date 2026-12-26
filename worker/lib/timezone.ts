@@ -2,9 +2,12 @@ const MINUTE_MS = 60 * 1000
 const DAY_MS = 24 * 60 * MINUTE_MS
 
 /** Minutes ahead of UTC, as a function of the moment. */
-function offsetOf(timezone: string) {
+export type Offset = (ms: number) => number
+
+/** The offset of a time zone. Creating it is slow: do it once per request. */
+export function offsetOf(timezone: string): Offset {
   const format = new Intl.DateTimeFormat('en-US', { timeZone: timezone, timeZoneName: 'longOffset' })
-  return (ms: number) => {
+  return (ms) => {
     // "GMT+01:00", or just "GMT".
     const name = format.formatToParts(ms).find(({ type }) => type === 'timeZoneName')!.value
     const [, sign, hours, minutes] = /([+-])(\d\d):(\d\d)/.exec(name) ?? [null, '+', '0', '0']
@@ -16,8 +19,7 @@ function offsetOf(timezone: string) {
  * The moment of a local wall time. As in RFC 5545, a time skipped when the clocks go forward uses the offset before the
  * change, and one that happens twice when they go back is the first.
  */
-export function localToUtc(date: string, time: string, timezone: string) {
-  const offset = offsetOf(timezone)
+export function localToUtc(date: string, time: string, offset: Offset) {
   const local = Date.parse(`${date}T${time}:00Z`)
   const before = offset(local - DAY_MS)
   const after = offset(local + DAY_MS)
@@ -31,7 +33,7 @@ const formatOffset = (minutes: number) =>
   `${minutes < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(minutes) / 60))}${pad(Math.abs(minutes) % 60)}`
 
 /** The first minute after a change of offset between two moments. */
-function findChange(offset: (ms: number) => number, from: number, to: number) {
+function findChange(offset: Offset, from: number, to: number) {
   const before = offset(from)
   while (to - from > MINUTE_MS) {
     const middle = from + Math.floor((to - from) / 2 / MINUTE_MS) * MINUTE_MS
@@ -67,8 +69,7 @@ function observance(at: number, from: number, to: number) {
 }
 
 /** The VTIMEZONE lines of a zone, with the rules it follows in `year`. */
-export function vtimezone(timezone: string, year: number) {
-  const offset = offsetOf(timezone)
+export function vtimezone(timezone: string, year: number, offset: Offset) {
   const months = Array.from({ length: 13 }, (_, month) => Date.UTC(year, month))
   const changes = months.slice(1).flatMap((end, i) => {
     const start = months[i]!

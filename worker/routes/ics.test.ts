@@ -3,7 +3,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { hashToken, newToken } from '../lib/tokens.ts'
 import { call, createMember, createTwoFamilies, type TestMember } from '../test/families.ts'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 const newLink = async (by: TestMember) => (await (await by.call('/calendar-link', { method: 'POST' })).json<{ token: string }>()).token
 const feed = (token: string) => call(`/ics/${token}`, { headers: { Origin: '' } })
@@ -40,6 +43,24 @@ it('serves the events of the family to who has the link, without a session', asy
   // The calendar app recognizes the event at its next visit, and nothing in the file gives the link away.
   expect(await (await feed(token)).text()).toContain(`UID:${id}@kinnook`)
   expect(text).not.toContain(token)
+})
+
+it('leaves out what ended more than a year ago', async () => {
+  const { ours } = await createTwoFamilies()
+  const token = await newLink(ours)
+  const once = { repeat: null, time: null }
+  await create(ours, { ...once, title: 'Vecchio', date: '2026-01-10' })
+  await create(ours, { ...once, title: 'Un anno fa', date: '2026-01-11' })
+  await create(ours, { title: 'Corso finito', date: '2020-01-06', repeatUntil: '2026-01-10' })
+  await create(ours, { title: 'Corso appena finito', date: '2020-01-06', repeatUntil: '2026-01-11' })
+  await create(ours, { title: 'Compleanno', date: '1950-05-02', repeat: 'yearly' })
+  await create(ours, { ...once, title: 'Lontano', date: '2199-12-31' })
+
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-11T12:00:00Z') })
+  const text = await (await feed(token)).text()
+  expect(Array.from(text.matchAll(/^SUMMARY:(.*)\r$/gm), ([, title]) => title)).toEqual([
+    'Compleanno', 'Corso appena finito', 'Un anno fa', 'Lontano',
+  ])
 })
 
 it('stores only the hash of the token and tells only whether there is a link', async () => {

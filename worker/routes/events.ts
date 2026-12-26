@@ -1,23 +1,18 @@
 import { Hono } from 'hono'
 import type { SessionEnv } from '../env.ts'
 import {
-  cancelOccurrence, createEvent, deleteEvent, loadEventOn, loadOccurrences, replaceOccurrence, updateEvent, type EventInput,
+  cancelOccurrence, createEvent, deleteEvent, isEventDate, loadEventOn, loadOccurrences, replaceOccurrence, updateEvent,
+  type EventInput,
 } from '../events.ts'
-import { daysBetween, isDate } from '../lib/dates.ts'
+import { daysBetween } from '../lib/dates.ts'
 import { apiError } from '../lib/errors.ts'
 import { readBody } from '../lib/input.ts'
 import { REPEATS } from '../lib/recurrence.ts'
 
 const MAX_TITLE = 100
 const MAX_RANGE_DAYS = 62
-// Far enough for a grandparent's birthday; anything else is a year typed halfway.
-const FIRST_DATE = '1900-01-01'
-const LAST_DATE = '2199-12-31'
 
 export const events = new Hono<SessionEnv>()
-
-const isEventDate = (value: unknown): value is string =>
-  typeof value === 'string' && isDate(value) && value >= FIRST_DATE && value <= LAST_DATE
 
 /** The fields of an event, checked. That the members are in the family is checked while saving. */
 function readEvent(body: Record<string, unknown>): EventInput {

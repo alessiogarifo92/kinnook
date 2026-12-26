@@ -14,8 +14,8 @@
 
 ## Data model (D1)
 All tables except `families` carry `family_id`; ids are random strings; times are UTC ISO-8601; all-day dates are `YYYY-MM-DD`.
-- families(id, name, currency='EUR', timezone='Europe/Rome', ics_token_hash)
-- members(id, family_id, name, color, removed_at)
+- families(id, name, currency='EUR', timezone='Europe/Rome')
+- members(id, family_id, name, color, ics_token_hash, ics_token_lineage, removed_at)
 - sessions(token_hash, member_id, family_id, last_seen_at, expires_at, lineage, inviters)
 - invites(token_hash, family_id, member_id NULL, created_by NULL, creator_lineage, creator_inviters, expires_at, used_at)
 - items(id, family_id, name, qty, aisle, added_by, done_at, deleted_at, updated_at)
@@ -35,8 +35,13 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
 `/recipes`, `GET /balances`, `POST /settlements`, `POST /recipes/:id/to-list`.
 - Events: `GET /events?from=&to=` lists occurrences (62 days at most), `POST /events`, `PUT` and `DELETE /events/:id` for every
   occurrence, `GET`, `PUT` and `DELETE /events/:id/occurrences/:date` for one. Changing one cancels that day and adds a one-off event.
+  Moving a daily or weekly series moves its cancelled days by as much; any other move, or a new rhythm, forgets them and the
+  form says so. The list finds one-off events by date and series apart, so its cost does not grow with the past.
 - Calendar feed: `GET /calendar-link` tells whether the member has a link, `POST /calendar-link` creates or replaces it.
-  `GET /ics/:token` needs no session and has every event of the family; a wrong or replaced token is a 404.
+  `GET /ics/:token` needs no session and has the events of the family; a wrong or replaced token is a 404.
+  One-off events and ended series older than one year are left out, so they also disappear from the connected calendar;
+  they stay in Kinnook. The free plan gives a request 10 ms of CPU: one `Intl` formatter per feed, no work per character
+  on short lines.
 
 ## Expenses
 - `GET /expenses?before=<id>`: 30 at a time from the latest, settlements included; `next` is the `before` of the older ones.
@@ -87,7 +92,10 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   member, the inviters join the lineage of the session it opens: a guest cannot hide the member who brought them in.
 - The device keeps the last `GET /me` in localStorage to open offline; a 401 of `GET /me` or a logout deletes it. A 401 of any other call only
   asks `GET /me` again, because it may be the late answer to the session before.
-- ICS URL is a secret; it can be regenerated. The token is part of the address, so `wrangler.jsonc` turns off invocation logs,
+- ICS URL is a secret; it can be regenerated. It keeps the lineage of the session that created it: removing a member turns
+  off their link and every link whose lineage names them, and "log out my other devices" does the same for the member who
+  asks. The app then says to create a new link and connect the calendar again. Inviters are not recorded: as with
+  sessions, removing an inviter leaves alone who they invited. The token is part of the address, so `wrangler.jsonc` turns off invocation logs,
   which record the address of every request.
 
 ## iPhone caveat

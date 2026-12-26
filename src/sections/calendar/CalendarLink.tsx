@@ -64,7 +64,14 @@ export function CalendarLink() {
     >
       <h2>L’agenda in Google o Apple Calendar</h2>
       <p>Con un link personale vedi gli impegni della famiglia anche nel calendario che usi già. Per cambiarli si passa da Kinnook.</p>
-      {data.active && <p>Hai già creato un link, e per sicurezza non si può rivedere. Se ti serve ancora, creane uno nuovo.</p>}
+      {data.active ? (
+        <p>Hai già creato un link, e per sicurezza non si può rivedere. Se ti serve ancora, creane uno nuovo.</p>
+      ) : (
+        <p className="hint">
+          Se il calendario era già collegato e non si aggiorna più, il link è stato disattivato per sicurezza: creane uno nuovo e
+          collegalo di nuovo.
+        </p>
+      )}
     </Frame>
   )
 }

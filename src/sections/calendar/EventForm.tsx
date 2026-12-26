@@ -37,6 +37,12 @@ export function EventForm({ title, back, initial, canRepeat = true, onSave }: Ev
   ]
   const preset = choosing ? undefined : presets.find(({ value }) => value === date)
 
+  // For a series the date is its first day, often in the past: "today" would suggest the day on screen.
+  const isSeries = initial.repeat !== null
+  // As in updateEvent in worker/events.ts.
+  const losesCancelled =
+    isSeries && repeat !== null && (repeat !== initial.repeat || (date !== initial.date && repeat !== 'daily' && repeat !== 'weekly'))
+
   // A member may be removed while the form is open.
   const active = members.filter(({ removed }) => !removed)
   const toggle = (id: string) => setWho((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]))
@@ -69,24 +75,26 @@ export function EventForm({ title, back, initial, canRepeat = true, onSave }: Ev
       <form id="event" onSubmit={submit}>
         <Field label="Cosa" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
 
-        <Choices label="Quando">
-          {presets.map(({ label, value }) => (
-            <Choice
-              key={label}
-              selected={preset?.value === value}
-              onSelect={() => {
-                setDate(value)
-                setChoosing(false)
-              }}
-            >
-              {label}
+        {!isSeries && (
+          <Choices label="Quando">
+            {presets.map(({ label, value }) => (
+              <Choice
+                key={label}
+                selected={preset?.value === value}
+                onSelect={() => {
+                  setDate(value)
+                  setChoosing(false)
+                }}
+              >
+                {label}
+              </Choice>
+            ))}
+            <Choice selected={!preset} onSelect={() => setChoosing(true)}>
+              Scegli
             </Choice>
-          ))}
-          <Choice selected={!preset} onSelect={() => setChoosing(true)}>
-            Scegli
-          </Choice>
-        </Choices>
-        {!preset && (
+          </Choices>
+        )}
+        {(isSeries || !preset) && (
           <Field label={repeat ? 'Primo giorno' : 'Giorno'} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         )}
         <label className="check">
@@ -108,6 +116,9 @@ export function EventForm({ title, back, initial, canRepeat = true, onSave }: Ev
           <p className="hint">Salta i mesi che non hanno il giorno {date.slice(8)}.</p>
         )}
         {repeat === 'yearly' && date.endsWith('-02-29') && <p className="hint">Compare solo negli anni con il 29 febbraio.</p>}
+        {losesCancelled && (
+          <p className="hint">Con questa modifica, le volte che avevi eliminato o cambiato una per una tornano in agenda.</p>
+        )}
         {repeat && <Field label="Fino al (facoltativo)" type="date" value={until} onChange={(e) => setUntil(e.target.value)} />}
 
         <Choices label="Chi">

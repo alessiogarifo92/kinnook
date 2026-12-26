@@ -39,6 +39,10 @@ export function MemberPage({ member }: { member: Member }) {
           gli impegni già scritti restano.
         </p>
         <p>Se anche questo telefono è rientrato così, verrà scollegato: per tornare dovrai chiedere un nuovo link.</p>
+        <p>
+          Smettono di funzionare anche i link del calendario creati da quei telefoni. Se il tuo calendario smette di aggiornarsi, crea
+          un nuovo link nell’Agenda per collegarlo di nuovo.
+        </p>
         <p>Anche i link di invito non ancora usati smettono di funzionare: se servono ancora, creane di nuovi.</p>
         <div className="actions">
           <SecondaryButton onClick={() => setRemoving(false)}>Annulla</SecondaryButton>

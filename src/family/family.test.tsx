@@ -198,6 +198,7 @@ describe('member page', () => {
     await open('/famiglia/m2', routes)
     tap('Togli dalla famiglia')
     expect(screen.getByText(/anche questo telefono.*nuovo link/)).toBeTruthy()
+    expect(screen.getByText(/calendario smette di aggiornarsi.*collegarlo di nuovo/)).toBeTruthy()
     routes['GET /me'] = signedOut
     tap('Sì, togli Luca')
     expect((await screen.findByRole('alert')).textContent).toMatch(/non è più collegato/)

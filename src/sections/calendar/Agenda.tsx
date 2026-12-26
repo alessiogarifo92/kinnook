@@ -1,15 +1,13 @@
 import { Frame, PrimaryButton, SecondaryButton } from '../../app/Frame.tsx'
 import { Link, navigate } from '../../app/router.tsx'
 import { useMe } from '../../app/session.tsx'
-import { addDays, dayLabel, longDate, startOfWeek, today } from '../../lib/dates.ts'
+import { addDays, dayLabel, longDate, startOfWeek } from '../../lib/dates.ts'
 import { errorMessage } from '../../lib/messages.ts'
 import { isForAll, occurrencePath, peopleOf, useOccurrences, type Occurrence } from './events.ts'
 import { WeekStrip } from './WeekStrip.tsx'
 
 /** The chosen day and, of the six after it, those with events. */
-export function Agenda({ day }: { day: string }) {
-  const { family } = useMe()
-  const now = today(family.timezone)
+export function Agenda({ day, today }: { day: string; today: string }) {
   const monday = startOfWeek(day)
   // Two weeks, so that every day of the strip already has its list.
   const { occurrences, error, reload } = useOccurrences(monday, addDays(monday, 13))
@@ -18,10 +16,10 @@ export function Agenda({ day }: { day: string }) {
     <Frame
       title="Agenda"
       primary={
-        <PrimaryButton onClick={() => navigate(day === now ? '/agenda/nuovo' : `/agenda/nuovo/${day}`)}>Aggiungi evento</PrimaryButton>
+        <PrimaryButton onClick={() => navigate(day === today ? '/agenda/nuovo' : `/agenda/nuovo/${day}`)}>Aggiungi evento</PrimaryButton>
       }
     >
-      <WeekStrip day={day} today={now} />
+      <WeekStrip day={day} today={today} />
       {occurrences && <Days day={day} occurrences={occurrences} />}
       {!occurrences && !error && <p role="status">Un momento…</p>}
       {error !== undefined && (
