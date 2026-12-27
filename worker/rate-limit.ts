@@ -5,7 +5,7 @@ import { keyedHash } from './lib/tokens.ts'
 const WINDOW_MS = 15 * 60 * 1000
 
 /** Attempts per client in one window. A whole family may join from the same home address. */
-const LIMITS = { setup: 10, recovery: 10, join: 30 }
+const LIMITS = { setup: 10, recovery: 10, join: 30, mailTest: 5 }
 
 type Bucket = keyof typeof LIMITS
 

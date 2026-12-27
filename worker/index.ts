@@ -12,6 +12,7 @@ import { invites } from './routes/invites.ts'
 import { items } from './routes/items.ts'
 import { join } from './routes/join.ts'
 import { logout } from './routes/logout.ts'
+import { mailTest } from './routes/mail-test.ts'
 import { me } from './routes/me.ts'
 import { members } from './routes/members.ts'
 import { recipes } from './routes/recipes.ts'
@@ -33,6 +34,7 @@ app.route('/families', families)
 app.route('/join', join)
 app.route('/recovery', recovery)
 app.route('/ics', ics)
+app.route('/mail-test', mailTest)
 
 // Everything mounted below this line needs a session.
 app.use(requireSession)
