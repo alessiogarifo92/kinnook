@@ -15,7 +15,7 @@ This project relies on the shared repo `alessiogarifo92/claude-skills` (skills, 
 
 Run / preview (manual gate): from the checkout or worktree under test, `npm ci && npm run dev`, then open http://localhost:5173 (app, API and local D1),
 plus the phone screenshots of the Playwright smoke (`npm run test:e2e`, saved in `test-results/screens/` and attached to every CI run).
-The hosted preview (Cloudflare `preview` environment in `wrangler.jsonc`) is wired later, only after the owner grants Cloudflare access.
+Hosted preview: https://kinnook-preview.alessiogarifo92.workers.dev, deployed by Cloudflare Workers Builds at every push to `mvp` (see `docs/deploy.md`).
 Push gate: `npm run verify` and `npm run test:e2e`; where only Chromium is installed, `PW_IPHONE_BROWSER=chromium npm run test:e2e -- --trace off`.
 
 Repo visibility: public (standard GitHub-hosted runners are free; a CI job that does not start is a real problem to investigate). Never commit personal data, family names, tokens or invite links.
