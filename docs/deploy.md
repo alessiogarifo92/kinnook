@@ -27,7 +27,9 @@ Check first:
 ```sh
 npm run verify && npm run test:e2e
 ```
-The preview:
+The preview is deployed by Cloudflare (Workers Builds) at every push to `mvp`: Worker `kinnook-preview`, Settings, Build, with
+deploy command `npm run deploy`, no build command and the build variable `CLOUDFLARE_ENV=preview`. It runs no tests, so the
+checks above come before the push. By hand, from a computer with the token:
 ```sh
 CLOUDFLARE_ENV=preview npm run deploy
 ```
