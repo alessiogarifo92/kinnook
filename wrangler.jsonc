@@ -38,13 +38,14 @@
         {
           "binding": "DB",
           "database_name": "kinnook-preview",
-          "database_id": "00000000-0000-0000-0000-000000000001",
+          "database_id": "af0ec399-7cea-46a6-8be9-fee275732647",
           "migrations_dir": "migrations"
         }
       ],
-      "kv_namespaces": [{ "binding": "BACKUPS", "id": "00000000000000000000000000000001" }],
-      // Would be inherited; written out so that the preview can be changed or turned off on its own.
-      "triggers": { "crons": ["17 2 * * *"] }
+      "kv_namespaces": [{ "binding": "BACKUPS", "id": "3b16c7cbbd434cdf9ca69bb5a76fa5b3" }],
+      // No nightly backup here: the free plan's 5 cron triggers per account are all taken. An empty list, or the one
+      // above would be inherited.
+      "triggers": { "crons": [] }
     }
   }
 }
