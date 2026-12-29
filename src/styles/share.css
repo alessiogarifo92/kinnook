@@ -1,0 +1,202 @@
+/* The row of the family page that opens it, and the full-screen QR code (docs/decisions.md, "Sharing the app"). */
+.qr {
+  display: block;
+  width: 100%;
+  background: #fff;
+  fill: var(--ink);
+}
+
+.share-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row);
+  margin: var(--space-3) 0;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+  border: 1px solid var(--section);
+  border-radius: var(--radius-button);
+  color: inherit;
+  text-decoration: none;
+}
+
+.share-row .qr {
+  flex: none;
+  width: 44px;
+}
+
+.share-row > svg:last-child {
+  flex: none;
+  color: var(--section);
+}
+
+.share-row strong {
+  display: block;
+  font: 700 var(--text-s) / 1.25 var(--font-title);
+}
+
+.sheet .share-row small {
+  display: block;
+  margin-top: 2px;
+  line-height: 1.25;
+  font-size: var(--text-xs);
+}
+
+.share-app {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  color: var(--paper);
+  text-align: center;
+  overflow-y: auto;
+}
+
+.share-app :focus-visible {
+  outline-color: var(--paper);
+}
+
+.share-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: flex-start;
+  width: var(--touch);
+  height: var(--touch);
+  margin-left: calc(-1 * var(--space-2));
+  border-radius: var(--radius-field);
+  color: inherit;
+}
+
+.share-app h1 {
+  /* Fixed for each screen: the code must not move when the text below it gets longer. */
+  margin-top: clamp(0px, 50dvh - 350px, 120px);
+  font: 800 var(--text-xl) / 1.15 var(--font-title);
+}
+
+/* As large as the mockup where there is room; on a short screen the buttons stay in sight. */
+.share-code {
+  flex: none;
+  width: min(298px, 100%, 100dvh - 340px);
+  min-width: 180px;
+  margin: var(--space-5) 0 var(--space-4);
+  border-radius: var(--radius-sheet);
+  overflow: hidden;
+}
+
+.share-text {
+  margin-bottom: auto;
+}
+
+.share-address {
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+/* The copy was refused: one tap or a long press takes all of it. */
+.share-address.whole {
+  padding: var(--space-2) 0;
+  font-size: var(--text-s);
+  font-weight: 700;
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.share-text [role='status'] {
+  min-height: 1.45em;
+  margin-top: var(--space-1);
+  font-size: var(--text-s);
+}
+
+.share-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  margin-top: var(--space-3);
+}
+
+.share-main,
+.share-other {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 52px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--paper);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--paper);
+  font: 700 var(--text-m) / 1.2 var(--font-title);
+  cursor: pointer;
+}
+
+.share-main {
+  background: var(--paper);
+  color: var(--section);
+}
+
+/* A small phone: room for the longer text of a refused copy. */
+@media (max-height: 620px) {
+  .share-code {
+    width: min(298px, 100%, 100dvh - 380px);
+    margin: var(--space-3) 0 var(--space-2);
+  }
+
+  .share-actions {
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
+
+  .share-address.whole {
+    padding: 0;
+  }
+}
+
+/* A phone on its side: the code at the left, everything else beside it. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .share-app {
+    display: grid;
+    grid-template: auto 1fr auto auto 1fr / auto minmax(0, 1fr);
+    column-gap: var(--space-5);
+  }
+
+  .share-close {
+    grid-area: 1 / 1;
+  }
+
+  .share-app h1 {
+    grid-area: 1 / 2 / span 2 / auto;
+    align-self: end;
+    margin: 0;
+  }
+
+  .share-code {
+    grid-area: 2 / 1 / span 4 / auto;
+    align-self: center;
+    width: min(298px, 100dvh - 88px);
+    margin: 0;
+  }
+
+  .share-text {
+    grid-area: 3 / 2;
+    margin: var(--space-1) 0 0;
+  }
+
+  .share-actions {
+    grid-area: 4 / 2;
+  }
+}
+
+@media (orientation: landscape) and (min-height: 360px) and (max-height: 560px) {
+  .share-text {
+    margin-top: var(--space-2);
+  }
+
+  .share-actions {
+    margin-top: var(--space-4);
+  }
+}

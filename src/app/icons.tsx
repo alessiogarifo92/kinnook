@@ -78,3 +78,16 @@ export const ForwardIcon = () => (
     <path d="M9 5l7 7-7 7" />
   </Icon>
 )
+
+export const CloseIcon = () => (
+  <Icon>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </Icon>
+)
+
+export const ShareIcon = () => (
+  <Icon>
+    <path d="M12 15V4M8 7.5 12 4l4 3.5" />
+    <path d="M8 11H5v9h14v-9h-3" />
+  </Icon>
+)

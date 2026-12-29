@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Field } from '../app/Field.tsx'
 import { Frame, PrimaryButton, SecondaryButton } from '../app/Frame.tsx'
 import { inviteLink } from '../lib/invite.ts'
-import { useCopyLink } from './useCopyLink.ts'
+import { useShareLink } from './useShareLink.ts'
 
 type ShareLinkProps = {
   token: string
@@ -16,17 +16,10 @@ type ShareLinkProps = {
 /** Shows a fresh invite link and hands it to the share sheet of the phone, or to the clipboard. */
 export function ShareLink({ token, back, memberName, children }: ShareLinkProps) {
   const url = inviteLink(token)
-  const { message, copy } = useCopyLink(url, 'Tieni premuto sul link e scegli Copia.')
-  const canShare = typeof navigator.share === 'function'
-
-  async function share() {
-    try {
-      await navigator.share({ text: 'Entra nella nostra famiglia su Kinnook:', url })
-    } catch (error) {
-      // Closing the share sheet is not a failure; for anything else there is the clipboard.
-      if (!(error instanceof DOMException && error.name === 'AbortError')) await copy()
-    }
-  }
+  const { canShare, share, copy, message } = useShareLink(
+    { text: 'Entra nella nostra famiglia su Kinnook:', url },
+    'Tieni premuto sul link e scegli Copia.',
+  )
 
   return (
     <Frame
