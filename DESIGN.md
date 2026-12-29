@@ -1,7 +1,7 @@
 # Design: card folders (draft H, picked by the owner on 2026-12-26)
 
 Mockups: `docs/design/H-card-folders.html` (Oggi, Agenda, Spesa, new event) and `H-card-folders-2.html`
-(Conti, Ricette, recipe, join). Other drafts in that folder are rejected. UI language: Italian. Mobile first (390px).
+(Conti, Ricette, recipe, join); `K-email-code.html`, draft B (new family, email code, getting back in). Other drafts in that folder are rejected. UI language: Italian. Mobile first (390px).
 
 ## Frame (every screen)
 Section-colored background; folder tab with the page title (top left) and member avatar (top right);
@@ -25,4 +25,5 @@ page never scrolls under the tab bar. Sub-pages keep their section color and add
 Nothing else animates. Respect `prefers-reduced-motion`.
 
 ## Forms
+A code sent by email has a page of its own, after the form: one large field, 6 digits in Gabarito, centered.
 Preset choices before pickers (Oggi / Domani / Scegli; member chips). Event creation: what, when, who.

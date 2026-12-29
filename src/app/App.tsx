@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { CreateFamily } from '../family/CreateFamily.tsx'
+import { EmailRecovery } from '../family/EmailRecovery.tsx'
 import { Family } from '../family/Family.tsx'
 import { Join } from '../family/Join.tsx'
 import { Recovery } from '../family/Recovery.tsx'
@@ -8,7 +9,7 @@ import { ShoppingProvider } from '../sections/shopping/ShoppingProvider.tsx'
 import { errorMessage } from '../lib/messages.ts'
 import { Frame, PrimaryButton } from './Frame.tsx'
 import { NotFound } from './NotFound.tsx'
-import { usePath } from './router.tsx'
+import { navigate, usePath } from './router.tsx'
 import { sections } from './sections.ts'
 import { SessionProvider, useSession } from './session.tsx'
 import { TabBar } from './TabBar.tsx'
@@ -41,7 +42,7 @@ function Shell() {
 
   function screen() {
     if (first === 'entra') return <Join />
-    if (first === 'recupero') return <Recovery />
+    if (first === 'recupero' && segments[0] === 'installazione') return <Recovery />
     switch (session.status) {
       case 'loading':
         return (
@@ -52,8 +53,12 @@ function Shell() {
       case 'error':
         return <Unavailable error={session.error} />
       case 'out':
-        return first === 'crea-famiglia' ? <CreateFamily /> : <Welcome ended={session.ended} />
+        if (first === 'crea-famiglia') return <CreateFamily step={segments[0]} />
+        if (first === 'recupero') return <EmailRecovery step={segments[0]} />
+        return <Welcome ended={session.ended} />
       case 'in':
+        // Reached with the back button, or when the answer that signed this device in was lost.
+        if (first === 'crea-famiglia' || first === 'recupero') return <Home />
         if (first === 'famiglia') return <Family segments={segments} />
         // Another family starts over: what is on screen or half typed belongs to the one this device left.
         return section ? <section.Screen key={session.me.family.id} segments={segments} /> : <NotFound />
@@ -66,6 +71,12 @@ function Shell() {
       {withTabs && <TabBar current={section} />}
     </div>
   )
+}
+
+/** For the pages that let a device in, once it is. */
+function Home() {
+  useEffect(() => navigate('/', { replace: true }), [])
+  return null
 }
 
 /** Nothing can be shown until the first `GET /me` succeeds. */

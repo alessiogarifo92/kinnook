@@ -6,11 +6,11 @@
 /** Parents before the tables that refer to them, so that a restore can insert them in this order. */
 export const BACKUP_TABLES = [
   'families', 'members', 'items', 'events', 'event_members', 'event_exceptions', 'expenses', 'expense_shares', 'recipes',
-  'ingredients',
+  'ingredients', 'recovery_emails',
 ]
 
 /** Never copied: a restore must not bring back an access that has been revoked in the meantime. */
-export const EXCLUDED_TABLES = ['sessions', 'invites', 'rate_limits']
+export const EXCLUDED_TABLES = ['sessions', 'invites', 'rate_limits', 'email_codes']
 
 /** Same reason: columns left out of a table that is copied. After a restore they have their default. */
 const EXCLUDED_COLUMNS: Record<string, string[]> = { members: ['ics_token_hash', 'ics_token_lineage'] }

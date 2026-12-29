@@ -12,8 +12,12 @@ A backup has the names, expenses and calendar of the family. Never put one in th
 - The tables in `BACKUP_TABLES` (`worker/lib/backup-format.ts`), with all their columns, also those added later, and the
   `rowid` of every row: balances, transfers, the cents left over in an equal split and the lists follow the order of arrival.
   A test fails when a new table is neither there nor in `EXCLUDED_TABLES`.
-- Not `sessions`, `invites`, `rate_limits` and the calendar links (`members.ics_token_hash`, `ics_token_lineage`): a restore must
+- Not `sessions`, `invites`, `rate_limits`, `email_codes` and the calendar links (`members.ics_token_hash`, `ics_token_lineage`): a restore must
   not bring back an access that was revoked.
+- The recovery emails (`recovery_emails`), as hashes, so that who created a family can get back in alone. They work only with the
+  same `EMAIL_HASH_SECRET`: a database restored under another one knows no address. **They also bring back the way in of a
+  creator who was removed after the backup**, until they are removed again: "Let the family back in", step 2. With families other than your own you cannot
+  know who that is: then delete the rows of `recovery_emails` first, and let everybody back in with links.
 - The name of the last migration of the database: see "An older backup".
 
 What the family deletes stays in the backups for 30 more days, and 7 in D1 Time Travel. When no family is left the job writes
@@ -55,7 +59,7 @@ Limits read on 2026-12-26 in the Cloudflare documentation, free plan:
 | KV value | 25 MiB | The largest possible backup |
 | KV storage of the account | 1 GB | 30 backups of up to about 33 MB |
 | KV writes, deletions and lists | 1,000 of each a day | One of each a day |
-| D1 queries of a run | 1,000 (50 in older versions of the page); a batch counts as one | 2 batches, 21 statements |
+| D1 queries of a run | 1,000 (50 in older versions of the page); a batch counts as one | 2 batches, 23 statements |
 | D1 rows written a day | 100,000, indexes included | Only a restore: 2 to 4 for each row, so about 30,000 rows a day |
 | D1 string | 2 MB | Tables are read in pieces of 0.5 MB |
 | Cron triggers of the account | 5 | 2, one per environment |
@@ -67,7 +71,8 @@ expenses, and look at the size in the log. When it goes past that, or runs start
 ## Go back up to 7 days: D1 Time Travel
 
 For a recent mistake this is quicker than a backup and loses less. It goes back in the same database, **and brings back every
-access of that moment**: members removed since, devices logged out, invites already used or cancelled, old calendar links.
+access of that moment**: members removed since, devices logged out, invites already used or cancelled, old calendar links, and
+the recovery email of a creator removed since, which step 2 does not delete.
 The clean-up is part of it, not an option.
 
 These commands are about production. For the preview put `CLOUDFLARE_ENV=preview` before **every** one of them, as in `deploy.md`,
@@ -127,11 +132,12 @@ time, with the new id in its `wrangler.jsonc`, then go back to the current one.
 
 ## Let the family back in
 
-Nobody has access now, by design. The order matters: removing a member cancels all the invites not used yet.
+No device has access now, by design; who created a family can already come back with a code by email. The order matters: removing a member cancels all the invites not used yet.
 
-1. Open `/recupero` with the recovery secret and let **only yourself** in.
-2. **Remove again who was removed after that moment**: they are back among the members, though with no way in.
-3. From `/recupero`, send each of the others a link.
+1. Open `/recupero/installazione` with the recovery secret and let **only yourself** in.
+2. **Remove again who was removed after that moment**: they are back among the members, and who had
+   created the family can enter with a code by email until you do.
+3. From `/recupero/installazione`, send each of the others a link.
 4. Each member creates the calendar link again and connects their calendar to it.
 5. Whatever was done after that moment is missing: tell the family, so that they add it again.
 
@@ -158,7 +164,7 @@ npm run backup:list -- --from local
 rm -rf .wrangler/state/v3/d1
 npm run db:migrate
 npm run backup:restore -- <YYYY-MM-DD> --from local --to local
-npm run dev                        # everything is there; enter with /recupero
+npm run dev                        # everything is there; enter with /recupero/installazione
 ```
 
 ### 2026-12-26, local D1 and local KV, invented data

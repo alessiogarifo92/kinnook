@@ -1,8 +1,9 @@
 # Copy to .dev.vars (never committed) and choose your own values: as they are, these are too short to be accepted.
 # Each secret needs at least 24 characters, otherwise what it protects is refused.
-# For a deployed Worker use two different values from `openssl rand -base64 32` and `wrangler secret put <NAME>`.
+# For a deployed Worker use new values from `openssl rand -base64 32` and `wrangler secret put <NAME>` (docs/deploy.md).
 
-# Asked to create a family.
-SETUP_SECRET=choose-your-own
-# Asked to recover access to any family at /recupero.
+# Hides the email addresses and the codes in the database. With another value nobody comes back with their email.
+EMAIL_HASH_SECRET=choose-your-own
+# Asked to recover access to any family at /recupero/installazione.
 RECOVERY_SECRET=choose-another
+# GMAIL_USER and GMAIL_APP_PASSWORD are only for a deployed Worker: here the emails are printed in the terminal.

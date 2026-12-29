@@ -15,7 +15,7 @@ export default defineConfig({
         },
       },
       {
-        test: { name: 'scripts', environment: 'node', include: ['scripts/**/*.test.ts'] },
+        test: { name: 'scripts', environment: 'node', include: ['scripts/**/*.test.ts', 'dev/**/*.test.ts'] },
       },
       {
         // Runs inside workerd with a local D1 database; no Cloudflare account involved.
@@ -26,8 +26,11 @@ export default defineConfig({
             miniflare: {
               bindings: {
                 TEST_MIGRATIONS: await readD1Migrations('./migrations'),
-                SETUP_SECRET: 'test-setup-secret-0123456789',
+                EMAIL_HASH_SECRET: 'test-email-hash-secret-0123456789',
                 RECOVERY_SECRET: 'test-recovery-secret-0123456789',
+                // Tests replace what sends; without an account nothing would get there.
+                GMAIL_USER: 'kinnook@example.com',
+                GMAIL_APP_PASSWORD: 'test',
               },
             },
           })),

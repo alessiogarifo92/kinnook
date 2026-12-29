@@ -29,6 +29,10 @@ Screenshots land in `test-results/screens/`. The browser tests use the secrets o
 when there is none, so CI needs no repository secrets. `E2E_PORT=4183 npm run test:e2e` serves them on another port, to
 run them in two checkouts at once.
 
+No email leaves your machine: `npm run dev` and the browser tests send them to a mailbox of their own (`dev/mailbox.ts`).
+The dev server prints each one in the terminal, code included, and `/__mailbox?to=<address>` has the last one of an address.
+`npm run preview` sends none, unless both it and the build before it run with `LOCAL_MAIL_PORT=2525`.
+
 ## Layout
 
 - `worker/main.ts`: entry point of the Worker, the API plus the nightly backup (`worker/backup.ts`, restored by `scripts/backup.ts`).
@@ -36,13 +40,16 @@ run them in two checkouts at once.
   `worker/index.ts`. Errors are `{ "error": "<code>" }` with a matching status.
 - Access: routes mounted below `requireSession` in `worker/index.ts` read `c.get('familyId')` and `c.get('memberId')`,
   which come from the session. Scope every query with them; never take a family id from the request.
+- `worker/codes.ts`: the codes sent by email, for creating a family and for getting back in. `worker/mail.ts` is the only
+  module that sends email; changing provider changes that file. `worker/rate-limit.ts` has every limit.
 - `migrations/`: D1 schema. Add a new numbered file; never edit one that has been released.
 - `src/sections/<section>/`: one folder per section. Its screen receives the path parts after the section address.
 - `src/app/`: router, frame, tab bar, icons. Every screen is a `<Frame>` with one `<PrimaryButton>`.
 - `sw/`: the service worker that opens the app offline, and the Vite plugin that builds it into `/sw.js`. Only the build
   has it, not `npm run dev`.
-- `src/family/`: welcome, create, join, recovery and member screens. `useMe()` in `src/app/session.tsx` gives every
-  section the member, the family and all members; `src/app/Member.tsx` has the avatar and the chip that show them.
+- `src/family/`: welcome, create, join, recovery and member screens. `pending.ts` keeps the form while the member reads the email.
+  `useMe()` in `src/app/session.tsx` gives every section the member, the family and all members; `src/app/Member.tsx` has
+  the avatar and the chip that show them.
 - `worker/items.ts`: rules of the shopping list, and `addItems` for the modules that add to it. `src/sections/shopping/store.ts`
   is its copy on the phone: queue, polling, offline.
 - `src/app/Field.tsx`, `src/app/Choices.tsx`, `src/app/useAction.ts`, `src/styles/controls.css`: fields, button actions, rows and chips.
@@ -64,16 +71,18 @@ run them in two checkouts at once.
 ## Cloudflare environments
 
 `wrangler.jsonc` defines production (`kinnook`) and `preview` (`kinnook-preview`), each with its own D1 database.
-Each also has its own KV namespace for the backups. The all-zero ids are placeholders until databases and namespaces exist. Nothing is deployed yet.
+Each also has its own KV namespace for the backups. The all-zero ids are placeholders until databases and namespaces exist. Only the preview is online.
 
-Each environment needs two secrets, long random values that whoever runs the installation keeps and does not share.
-They must differ and have at least 24 characters; a missing or shorter one turns off what it protects,
-and recovery is off while the two are equal.
+Each environment needs four secrets, which whoever runs the installation keeps and does not share.
 
-| Secret | Asked for |
-| --- | --- |
-| `SETUP_SECRET` | Creating a family |
-| `RECOVERY_SECRET` | `/recupero`: a link for any member of any family, also one that was removed, when nobody can let them back in |
+| Secret | What it is | Without it |
+| --- | --- | --- |
+| `EMAIL_HASH_SECRET` | A long random value. Key of the hashes of email addresses and codes; changing it makes every address unknown | No code is sent or accepted |
+| `GMAIL_USER` | The Gmail account that sends the codes, used for nothing else | No code is sent |
+| `GMAIL_APP_PASSWORD` | An app password of that account | No code is sent |
+| `RECOVERY_SECRET` | A long random value, asked for in `/recupero/installazione`: a link for any member of any family, also one that was removed, when nobody can let them back in | That recovery is off |
+
+The two random values have at least 24 characters and differ from each other. How to save them: `docs/deploy.md`.
 
 `public/_headers` sends a strict Content-Security-Policy: no inline scripts, no `style` attributes in markup, nothing
 from other hosts. Styles set from code (React's `style`) are fine.

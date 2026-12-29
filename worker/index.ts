@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import type { AppEnv } from './env.ts'
 import { balances } from './routes/balances.ts'
 import { calendarLink } from './routes/calendar-link.ts'
+import { codes } from './routes/codes.ts'
 import { events } from './routes/events.ts'
 import { expenses } from './routes/expenses.ts'
 import { families } from './routes/families.ts'
@@ -12,7 +13,6 @@ import { invites } from './routes/invites.ts'
 import { items } from './routes/items.ts'
 import { join } from './routes/join.ts'
 import { logout } from './routes/logout.ts'
-import { mailTest } from './routes/mail-test.ts'
 import { me } from './routes/me.ts'
 import { members } from './routes/members.ts'
 import { recipes } from './routes/recipes.ts'
@@ -30,11 +30,11 @@ app.use(requireSameOrigin)
 
 // One module per resource in ./routes, mounted here. Public routes: only what works without a session.
 app.route('/health', health)
+app.route('/codes', codes)
 app.route('/families', families)
 app.route('/join', join)
 app.route('/recovery', recovery)
 app.route('/ics', ics)
-app.route('/mail-test', mailTest)
 
 // Everything mounted below this line needs a session.
 app.use(requireSession)

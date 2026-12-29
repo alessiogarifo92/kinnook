@@ -108,7 +108,8 @@ export async function runCommand(run: Run, options: Options) {
     const target = `the ${options.to} database of ${owner}`
     await naming(target, revokeAccess(database))
     return `No device, invite or calendar link has access to ${target} any more.
-Now let yourself in with /recupero and remove again who had been removed, before you send links to the others (docs/backup.md).`
+Who created a family can still come back with a code sent to their email.
+Now let yourself in with /recupero/installazione and remove again who had been removed, before you send links to the others (docs/backup.md).`
   }
 
   const saved = await naming(`the ${options.from} backups of ${owner}`, backups.list())

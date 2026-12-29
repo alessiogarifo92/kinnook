@@ -13,7 +13,7 @@
   // token. Errors are still logged. Read by both environments.
   "observability": { "logs": { "enabled": true, "invocation_logs": false } },
   // Set with `wrangler secret put`; locally they come from .dev.vars (see .dev.vars.example).
-  "secrets": { "required": ["SETUP_SECRET", "RECOVERY_SECRET"] },
+  "secrets": { "required": ["RECOVERY_SECRET", "EMAIL_HASH_SECRET", "GMAIL_USER", "GMAIL_APP_PASSWORD"] },
   // The all-zero ids are placeholders: local development ignores them. Replace each one with the id
   // printed by `wrangler d1 create <database_name>` once Cloudflare access is granted.
   "d1_databases": [
@@ -32,8 +32,9 @@
   "env": {
     // Hosted preview: its own Worker ("kinnook-preview") and its own database.
     "preview": {
-      // Not inherited from the top level.
-      "secrets": { "required": ["SETUP_SECRET", "RECOVERY_SECRET"] },
+      // Not inherited from the top level. Without the three secrets of the emails the app says that it cannot send any;
+      // listed here, they would stop the deploy. Add them once they are set (docs/deploy.md).
+      "secrets": { "required": ["RECOVERY_SECRET"] },
       "d1_databases": [
         {
           "binding": "DB",

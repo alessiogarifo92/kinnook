@@ -61,7 +61,8 @@ it.each([
   ['/famiglia', 'Kinnook'],
   ['/crea-famiglia', 'Nuova famiglia'],
   ['/entra', 'Entra'],
-  ['/recupero', 'Recupero'],
+  ['/recupero', 'Rientra'],
+    ['/recupero/installazione', 'Recupero'],
 ])('signed out, %s shows %s without tabs', async (path, name) => {
   stubApi({ 'GET /me': signedOut })
   window.history.replaceState(null, '', path)

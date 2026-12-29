@@ -61,7 +61,7 @@ async function checkMigration(database: Database, migration: string) {
 
 /**
  * Ends every access: devices, invites and calendar links. For a database taken back in time with D1 Time Travel, where
- * those revoked in the meantime work again.
+ * those revoked in the meantime work again. The emails that let the creators back in stay (docs/backup.md).
  */
 export async function revokeAccess(database: Database) {
   const results = await database.query([

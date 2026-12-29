@@ -1,4 +1,5 @@
-import { env, exports } from 'cloudflare:workers'
+import { env } from 'cloudflare:workers'
+import app from '../index.ts'
 import { hashToken, newToken } from '../lib/tokens.ts'
 
 export const ORIGIN = 'https://kinnook.test'
@@ -6,12 +7,14 @@ export const ORIGIN = 'https://kinnook.test'
 type Init = { method?: string; body?: unknown; headers?: Record<string, string> }
 
 /** Calls the API like the app does: JSON body, same origin. Every call gets its own client address unless one is given. */
-export function call(path: string, { method = 'GET', body, headers }: Init = {}) {
-  return exports.default.fetch(`${ORIGIN}/api${path}`, {
+export async function call(path: string, { method = 'GET', body, headers }: Init = {}) {
+  const init = {
     method,
     headers: { Origin: ORIGIN, 'CF-Connecting-IP': crypto.randomUUID(), ...headers },
     ...(body !== undefined && { body: JSON.stringify(body) }),
-  })
+  }
+  // Not through the entry point of the Worker, which would not see what a test replaces with vi.mock.
+  return app.request(`${ORIGIN}/api${path}`, init, env)
 }
 
 export type TestMember = {

@@ -24,7 +24,7 @@ const database: Database = {
 const count = (table: string) => env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<number>('n')
 const wipe = () =>
   env.DB.batch(
-    ['rate_limits', 'invites', 'sessions', ...BACKUP_TABLES.toReversed()].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
+    ['rate_limits', 'email_codes', 'invites', 'sessions', ...BACKUP_TABLES.toReversed()].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   )
 const savedText = async (key = KEY) => (await env.BACKUPS.get(key))!
 const saved = async (key = KEY) => JSON.parse(await savedText(key)) as Backup
@@ -59,6 +59,7 @@ async function fillFamily([marta, luca]: [TestMember, TestMember, TestMember]) {
     await send(marta, '/items', { id, name: `Pane ${id}`, qty: null, aisle: null, at: new Date().toISOString() })
   }
   await env.DB.prepare("DELETE FROM items WHERE id = 'i5'").run()
+  await env.DB.prepare("INSERT INTO recovery_emails (family_id, member_id, email_hash) VALUES ('f1', 'z', 'hash of an email')").run()
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO events (family_id, id, title, date, time, end_date, repeat) VALUES ('f1', 'e1', ?, '2026-12-01', '17:00', '2026-12-01', 'weekly')`,
@@ -116,9 +117,9 @@ describe('what is copied', () => {
     }
     expect(tables.members!.columns).toEqual(['rowid', 'family_id', 'id', 'name', 'color', 'removed_at'])
     expect(await savedText()).not.toContain('calendar-secret')
-    // A new column that holds a credential has to be added to EXCLUDED_COLUMNS.
+    // A new column that holds a credential has to be added to EXCLUDED_COLUMNS. The hash of an email opens nothing by itself.
     const columns = Object.values(tables).flatMap(({ columns }) => columns)
-    expect(columns.filter((column) => /token|secret|hash|lineage/.test(column))).toEqual([])
+    expect(columns.filter((column) => /token|secret|hash|lineage/.test(column))).toEqual(['email_hash'])
   })
 
   it('names the last migration, also when an earlier one was applied after it', async () => {

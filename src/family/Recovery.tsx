@@ -45,7 +45,7 @@ export function Recovery() {
     return (
       <Frame
         title="Recupero"
-        back="/"
+        back="/recupero"
         error={error}
         primary={
           <PrimaryButton busy={busy} disabled={!chosen} onClick={() => void run(createLink)}>
@@ -77,7 +77,7 @@ export function Recovery() {
   return (
     <Frame
       title="Recupero"
-      back="/"
+      back="/recupero"
       error={error}
       primary={
         <PrimaryButton type="submit" form="recovery" busy={busy}>
@@ -86,12 +86,10 @@ export function Recovery() {
       }
     >
       <h2>Nessun telefono è più collegato?</h2>
-      <p>Se qualcuno in famiglia usa ancora Kinnook, chiedi a lui un link. Altrimenti serve il codice di recupero.</p>
+      <p>Se qualcuno in famiglia usa ancora Kinnook, chiedi a lui un link. Se hai creato tu la famiglia, rientra con la tua email. Altrimenti serve il codice di recupero.</p>
       <form id="recovery" onSubmit={submit}>
         <Field label="Codice di recupero" name="recoverySecret" type="password" />
-        <p className="hint">
-          È diverso dal codice di attivazione. Lo ha chi ha installato Kinnook, e non va condiviso: apre ogni famiglia.
-        </p>
+        <p className="hint">Lo ha chi ha installato Kinnook, e non va condiviso: apre ogni famiglia.</p>
       </form>
     </Frame>
   )

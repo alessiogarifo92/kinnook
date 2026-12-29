@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, SESSION_CHANGED, TIMEOUT_MS } from '../lib/api.ts'
+import { forgetPending } from '../family/pending.ts'
 import { forgetMe, savedMe, saveMe, type Me } from '../lib/me.ts'
 
 type Session =
@@ -67,7 +68,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const change = useCallback((next: Session) => {
     version.current++
     latest.current = next
-    if (next.status === 'in') saveMe(next.me)
+    if (next.status === 'in') {
+      saveMe(next.me)
+      // Whatever let this device in, it waits for no code any more.
+      forgetPending()
+    }
     if (next.status === 'out') forgetMe()
     setSession(next)
   }, [])
@@ -87,7 +92,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return latest.current.status === 'in' ? latest.current.me : null
   }, [change])
 
-  const signIn = useCallback((me: Me) => change({ status: 'in', me }), [change])
+  const signIn = useCallback(
+    (me: Me) => change({ status: 'in', me }),
+    [change],
+  )
 
   const logOut = useCallback(async () => {
     await api('/logout', { method: 'POST' })

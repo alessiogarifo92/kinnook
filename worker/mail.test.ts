@@ -1,6 +1,4 @@
-import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
-import app from './index.ts'
 import { formatMail, MailError, sendMail } from './mail.ts'
 
 const SECRETS = { GMAIL_USER: 'sender@example.com', GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop' }
@@ -94,11 +92,4 @@ it('writes a message that keeps every character and cannot be cut or extended', 
   expect(head).toContain('Date: Sun, 27 Dec 2026 10:00:00 +0000')
   expect(decode(body!.replaceAll('\r\n', ''))).toBe(MAIL.text)
   expect(body).not.toContain('.')
-})
-
-it('the test route does nothing until its recipient is set', async () => {
-  const headers = { Origin: 'http://localhost' }
-  const answer = await app.request('http://localhost/api/mail-test', { method: 'POST', headers }, env)
-  expect(answer.status).toBe(503)
-  expect(await answer.json()).toEqual({ error: 'mail_disabled' })
 })

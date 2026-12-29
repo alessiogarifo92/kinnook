@@ -13,10 +13,10 @@ export function Welcome({ ended }: { ended: boolean }) {
         </div>
       )}
       <h2>Calendario, spesa, conti e ricette di tutta la famiglia</h2>
-      <p>Per entrare ti serve il link di invito: chiedilo a chi è già in famiglia.</p>
+      <p>Se la tua famiglia è già su Kinnook, chiedi il link di invito. Altrimenti creala tu: basta la tua email.</p>
       <div className="actions">
         <SecondaryButton onClick={() => navigate('/crea-famiglia')}>Crea una famiglia</SecondaryButton>
-        <SecondaryButton onClick={() => navigate('/recupero')}>Nessuno riesce più a entrare?</SecondaryButton>
+        <SecondaryButton onClick={() => navigate('/recupero')}>Rientra con la tua email</SecondaryButton>
       </div>
     </Frame>
   )

@@ -49,9 +49,9 @@ it('brings back a member that somebody removed', async () => {
   expect((await ours.call('/me')).status).toBe(401)
 })
 
-it('refuses a wrong secret, the setup secret, and a session alone', async () => {
+it('refuses a wrong secret, the one of the emails, and a session alone', async () => {
   const { ours } = await createTwoFamilies()
-  for (const secret of ['wrong', 'test-setup-secret-0123456789', undefined]) {
+  for (const secret of ['wrong', 'test-email-hash-secret-0123456789', undefined]) {
     const body = { recoverySecret: secret, familyId: ours.familyId, memberId: ours.memberId }
     for (const path of ['/recovery', '/recovery/link']) {
       const res = await ours.call(path, { method: 'POST', body })
@@ -71,22 +71,6 @@ it.each([undefined, '', 'only-23-characters-long'])('is off when the secret of t
     expect(res.status).toBe(503)
     expect(await res.json()).toEqual({ error: 'recovery_disabled' })
   }
-})
-
-it('is off when its secret is the setup secret, which then still creates families', async () => {
-  const request = (path: string, body: object) =>
-    app.request(
-      `${ORIGIN}/api${path}`,
-      { method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': '192.0.2.31' }, body: JSON.stringify(body) },
-      { ...env, RECOVERY_SECRET: env.SETUP_SECRET },
-    )
-  for (const path of ['/recovery', '/recovery/link']) {
-    const res = await request(path, { recoverySecret: env.SETUP_SECRET })
-    expect(res.status).toBe(503)
-    expect(await res.json()).toEqual({ error: 'recovery_disabled' })
-  }
-  const body = { setupSecret: env.SETUP_SECRET, familyName: 'Rossi', memberName: 'Marta' }
-  expect((await request('/families', body)).status).toBe(201)
 })
 
 it('stops guessing the secret after ten attempts on both routes together', async () => {

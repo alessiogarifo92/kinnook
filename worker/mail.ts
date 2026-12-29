@@ -101,10 +101,25 @@ async function converse(connection: Connection, user: string, password: string, 
   await writer.write(encoder.encode('QUIT\r\n')).catch(() => {})
 }
 
-export type MailSecrets = { GMAIL_USER?: string; GMAIL_APP_PASSWORD?: string }
+/**
+ * LOCAL_MAIL_PORT is set only by `npm run dev` and the browser tests (vite.config.ts): the mailbox of this computer gets
+ * the email instead of Gmail. On a deployed Worker that address leads nowhere, so a code could never get out this way.
+ */
+export type MailSecrets = { GMAIL_USER?: string; GMAIL_APP_PASSWORD?: string; LOCAL_MAIL_PORT?: string }
+
+const openLocal = (port: string) => (): Connection =>
+  connect({ hostname: '127.0.0.1', port: Number(port) }, { secureTransport: 'off', allowHalfOpen: false })
+
+/** Whether there is an account to send from. */
+export const canSendMail = (env: MailSecrets) =>
+  Boolean(env.LOCAL_MAIL_PORT || (env.GMAIL_USER?.trim() && env.GMAIL_APP_PASSWORD?.trim()))
 
 /** Sends one email, or throws a MailError. Accepted by Gmail does not mean delivered. */
-export async function sendMail(env: MailSecrets, mail: Mail, open = openGmail, timeoutMs = TIMEOUT_MS) {
+export async function sendMail(env: MailSecrets, mail: Mail, open = openGmail, timeoutMs = TIMEOUT_MS): Promise<void> {
+  if (env.LOCAL_MAIL_PORT) {
+    const local = { GMAIL_USER: 'kinnook@localhost', GMAIL_APP_PASSWORD: 'local' }
+    return sendMail(local, mail, openLocal(env.LOCAL_MAIL_PORT), timeoutMs)
+  }
   const user = env.GMAIL_USER?.trim() ?? ''
   // Google shows the app password in groups of four letters.
   const password = env.GMAIL_APP_PASSWORD?.replace(/\s/g, '') ?? ''

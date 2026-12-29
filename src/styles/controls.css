@@ -54,6 +54,38 @@
   outline-offset: 0;
 }
 
+/* The code sent by email: the one thing to type on its screen. */
+.code-form .field input {
+  min-height: 68px;
+  font: 800 34px / 1 var(--font-title);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.24em;
+  /* The space after the last digit too, or they would not be centered. */
+  text-indent: 0.24em;
+  text-align: center;
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--ink);
+}
+
+.sent-to {
+  overflow-wrap: anywhere;
+}
+
+.check + .hint {
+  margin-top: 0;
+  padding-left: calc(28px + var(--space-3));
+}
+
+.field + .hint {
+  margin-top: var(--space-2);
+}
+
+.aside {
+  margin-top: var(--space-5);
+}
+
 .choices {
   margin-top: var(--space-4);
 }
@@ -136,6 +168,12 @@
   font: 700 var(--text-m) / 1.2 var(--font-title);
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.secondary:disabled {
+  border-color: var(--divider);
+  color: var(--muted);
+  cursor: default;
 }
 
 .quiet {

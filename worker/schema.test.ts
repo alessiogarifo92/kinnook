@@ -29,7 +29,7 @@ const expense: Row = {
 beforeEach(async () => {
   const tables = [
     'ingredients', 'recipes', 'expense_shares', 'expenses', 'event_exceptions', 'event_members', 'events',
-    'items', 'invites', 'sessions', 'members', 'families',
+    'items', 'invites', 'sessions', 'recovery_emails', 'members', 'families',
   ]
   await env.DB.batch(tables.map((table) => env.DB.prepare(`DELETE FROM ${table}`)))
   for (const n of [1, 2]) {
@@ -43,8 +43,8 @@ it('creates every table of the data model', async () => {
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
   ).all<{ name: string }>()
   expect(results.map((r) => r.name)).toEqual([
-    'event_exceptions', 'event_members', 'events', 'expense_shares', 'expenses', 'families', 'ingredients', 'invites',
-    'items', 'members', 'rate_limits', 'recipes', 'sessions',
+    'email_codes', 'event_exceptions', 'event_members', 'events', 'expense_shares', 'expenses', 'families', 'ingredients',
+    'invites', 'items', 'members', 'rate_limits', 'recipes', 'recovery_emails', 'sessions',
   ])
 })
 
@@ -59,6 +59,7 @@ describe('family isolation', () => {
     ['sessions', { token_hash: 't', family_id: 'f1', member_id: 'm2', last_seen_at: NOW, expires_at: NOW }],
     ['invites', { token_hash: 't', family_id: 'f1', member_id: 'm2', expires_at: NOW }],
     ['invites', { token_hash: 't', family_id: 'f1', created_by: 'm2', expires_at: NOW }],
+    ['recovery_emails', { family_id: 'f1', member_id: 'm2', email_hash: 'h' }],
     ['items', { family_id: 'f1', id: 'i1', name: 'Milk', added_by: 'm2', updated_at: NOW }],
     ['event_members', { family_id: 'f1', event_id: 'e1', member_id: 'm2' }],
     ['event_members', { family_id: 'f1', event_id: 'e2', member_id: 'm1' }],

@@ -33,6 +33,8 @@ members.delete('/:id', async (c) => {
       `UPDATE members SET ics_token_hash = NULL
        WHERE family_id = ?1 AND ${justRemoved} AND EXISTS (SELECT 1 FROM json_each(ics_token_lineage) WHERE value = ?2)`,
     ).bind(familyId, id, now),
+    // They cannot come back with their email either.
+    DB.prepare(`DELETE FROM recovery_emails WHERE family_id = ?1 AND member_id = ?2 AND ${justRemoved}`).bind(familyId, id, now),
     // They may have kept any link that is still unused.
     DB.prepare(`DELETE FROM invites WHERE family_id = ?1 AND used_at IS NULL AND ${justRemoved}`).bind(familyId, id, now),
   ])

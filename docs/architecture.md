@@ -2,7 +2,8 @@
 
 - One Cloudflare Worker (Hono) serving the API and the static PWA; D1 (SQLite) for data.
 - Front end: Vite + React + TypeScript, installable PWA, self-hosted fonts.
-- Access without email: the creator makes a family; members join with a single-use, expiring invite link;
+- Access: the creator confirms an email address with a 6-digit code and makes a family; members join with a single-use,
+  expiring invite link and give no email;
   a long-lived httpOnly session cookie per device. Any member can create a new link to re-add a device.
   Every query is scoped by family id on the server.
 - Sync: polling while the app is visible (a few seconds on the shopping list, never for expenses and balances).
@@ -32,12 +33,14 @@ All tables except `families` carry `family_id`; ids are random strings; times ar
 - expense_shares(family_id, expense_id, member_id, cents)  -- sum equals amount_cents
 - recipes(id, family_id, title, servings, steps, created_by, deleted_at, version, last_save)
 - ingredients(family_id, recipe_id, position, name, qty)
-- rate_limits(key_hash, attempts, window_ends_at)  -- no family: HMAC of bucket and client (IPv4 address or IPv6 /64)
+- rate_limits(key_hash, attempts, window_ends_at)  -- no family: HMAC of bucket and client (IPv4 address or IPv6 /64), or email address
+- email_codes(email_hash, purpose create|recover, code_hash, attempts, expires_at)  -- no family: one code for each address and purpose
+- recovery_emails(family_id, member_id, email_hash)  -- who created the family, to get back in; deleted when the member is removed
 
 ## API
 JSON under `/api`, session cookie, family id always taken from the session, never from the request.
-Without a session: `POST /families` (setup secret), `POST /recovery` and `/recovery/link` (recovery secret), `POST /join/preview` (reads an
-invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (with `memberId`: a re-join link),
+Without a session: `POST /codes` (sends a code), `POST /families` and `POST /recovery/email` (use it), `POST /recovery` and
+`/recovery/link` (recovery secret), `POST /join/preview` (reads an invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (with `memberId`: a re-join link),
 `DELETE /members/:id`, `POST /logout`, `/items`, `/events`, `/expenses` and `/recipes` (below), `GET /balances`,
 `POST /settlements`.
 - Events: `GET /events?from=&to=` lists occurrences (62 days at most), `POST /events` with an id made by the phone, `GET`, `PUT` and `DELETE /events/:id` for every
@@ -49,6 +52,25 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
   One-off events and ended series older than one year are left out, so they also disappear from the connected calendar;
   they stay in Kinnook. The free plan gives a request 10 ms of CPU: one `Intl` formatter per feed, no work per character
   on short lines.
+
+## Codes by email
+- `POST /codes` `{email, purpose: create|recover}` sends 6 digits and answers 204, the same for every address: whether an
+  address has a family is only told to who has typed the code sent to it. A new code replaces the one before.
+- `POST /families` `{familyName, memberName, email, code}` creates the family. `POST /recovery/email`
+  `{email, code, familyId?, logOutOthers?}` lets back in who created one: `{me}`, or `{families}` to choose from when there are
+  several (the code is still good), or 404 `no_family`. Only the family ids of that address are accepted.
+- A code lasts 10 minutes, works once and only for its purpose, and is void after 5 wrong tries. Using it and writing what it
+  allows are one batch, so two requests with the same code make one family. Wrong, expired, used and never sent all get the
+  same 403 `wrong_code`: a difference would tell who tries an address whether its owner is waiting for a code.
+- Limits. Per mailbox (without what follows a `+`, and without the dots of Gmail): 3 codes an hour, 10 a day. Per client: 10
+  requests for a code and 20 checks of one in 15 minutes, 20 requests a day. In all: 100 codes a day, 70 for new families and 30
+  for coming back. Past a limit the answer is 429 and nothing is written or sent.
+- The email goes out through `worker/mail.ts`: SMTP with TLS to Gmail, with an app password. The code is stored once Gmail has
+  accepted the email; if it does not, the answer is 502 `email_failed`, the try counts for the limits and the code before stays good.
+- When the answer that signs a device in is lost, the app asks `GET /me` and goes on if the device is in. If the cookie was lost
+  too, the family exists all the same, and its creator gets in with a new code.
+- The phone keeps the form, never the code, for 10 minutes in localStorage (deleted at the next start after that, or when the device is in): iOS may close the app while the member reads the
+  email, and it then opens again at the code.
 
 ## Changes by two people
 - Events, expenses and recipes have a `version`, which their `GET` gives and which grows at every change. `PUT` takes the
@@ -122,9 +144,19 @@ invite), `POST /join` (redeems it). With a session: `GET /me`, `POST /invites` (
 - Tokens: 256 random bits, only the SHA-256 is stored. Invites expire in 7 days, single use.
 - Invite token travels in the URL fragment so it does not reach server logs.
 - Cookie: HttpOnly, Secure, SameSite=Lax; state-changing requests check `Origin`.
-- `POST /families` is public: protect it with a setup secret (Worker secret) so strangers cannot create families.
-- A removed member's sessions are deleted. Per client and 15 minutes: 30 `join` calls, 10 checks of each secret.
-- Only the recovery routes take a family id from the request: the recovery secret belongs to who runs the installation.
+- `POST /families` is public and needs a code sent by email; the limits above stop mass creation.
+- Email addresses are never stored: an HMAC-SHA-256 with `EMAIL_HASH_SECRET`, which is not in the database, so a copy of the data
+  cannot be tried against a list of addresses. Codes are stored the same way, together with address and purpose. Nothing logs an address.
+  The sending account is outside this: Gmail keeps a copy of what it sends, address included, see `deploy.md`.
+- Accepted risks of the codes. Who knows an address can use up its 10 codes of a day, and keep its owner from coming back by email
+  for as long as they go on; and can guess 50 times a day among a million, about 2% in a year, unnoticed but for the emails.
+  Five clients can use up the 100 codes of a day, which stops new families and recovery by email until the next day. Who is
+  already in is not touched; invites and the recovery secret still work.
+- Known gap: a family can write without a limit, and all families share the free quota of D1 and one nightly backup, so one of
+  them could stop the others. Before the address is shared outside the owner's family it needs a quota for each family.
+- A removed member's sessions are deleted. Per client and 15 minutes: 30 `join` calls, 10 checks of the recovery secret.
+- Only the recovery routes take a family id from the request: the recovery secret belongs to who runs the installation, and
+  recovery by email accepts only the families of that address.
 - Session lineage: a session opened with a re-join link carries the member who created the link, if another one, plus the
   lineage of the session it was created from. Removing a member ends every session whose lineage names them, the one
   that removes included, and cancels all unused invites of the family. "Log out my other devices" does the same for
@@ -149,7 +181,8 @@ join page must say "install first, then paste".
 1. Events store local wall time (`date`, `time`) expanded in `families.timezone`; ICS uses TZID + VTIMEZONE. Monthly/yearly on a missing day is skipped, as RRULE does.
 2. `event_exceptions(family_id, event_id, date)` for a cancelled occurrence (EXDATE); a moved one is a cancellation plus a one-off event.
 3. ICS token is per member (`members.ics_token_hash`), revoked on removal.
-4. Re-join offers "log out my other devices"; a setup-secret recovery link covers total lockout.
+4. Re-join offers "log out my other devices"; total lockout is covered by a code to the email of who created the family, else by a
+   recovery-secret link.
 5. Shopping list works offline: cached list, queued changes, client-generated ids, absolute `done` values.
 6. Invite is redeemed only on an explicit tap. Manifest and a real-iPhone check happen in #2.
 7. Backups: scheduled export to private storage (never a public repo artifact) and one rehearsed restore: a nightly cron writes to

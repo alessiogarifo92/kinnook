@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { shot, signIn, useOwnAddress, watchProblems } from './helpers.ts'
+import { newEmail, readCode, shot, signIn, useOwnAddress, watchProblems } from './helpers.ts'
 
 const title = (page: Page) => page.getByRole('heading', { level: 1 })
 
@@ -13,14 +13,28 @@ test('create a family, invite, join from another phone', async ({ page, browser,
   await page.getByRole('button', { name: 'Crea una famiglia' }).tap()
   await page.getByLabel('Nome della famiglia').fill('Rossi')
   await page.getByLabel('Il tuo nome').fill('Marta')
-  await page.getByLabel('Codice di attivazione').fill('sbagliato')
-  await page.getByRole('button', { name: 'Crea famiglia' }).tap()
-  await expect(page.getByRole('alert')).toHaveText('Il codice di attivazione non è giusto.')
+  const email = newEmail()
+  await page.getByLabel('La tua email').fill(email)
   await shot(page, testInfo, 'nuova-famiglia')
-  await page.getByLabel('Codice di attivazione').fill(process.env.SETUP_SECRET!)
+  await page.getByRole('button', { name: 'Mandami il codice' }).tap()
+  await expect(title(page)).toHaveText('Il tuo codice')
+  const code = await readCode(page, email)
+  await page.getByLabel('Codice di 6 cifre').fill(code === '000 000' ? '111111' : '000000')
+  await page.getByRole('button', { name: 'Crea famiglia' }).tap()
+  await expect(page.getByRole('alert')).toContainText('Il codice non è giusto')
+  await shot(page, testInfo, 'codice-sbagliato')
+  // The phone may close the app while the email is being read.
+  await page.goto('/')
+  await expect(title(page)).toHaveText('Il tuo codice')
+  await page.getByLabel('Codice di 6 cifre').fill(code)
+  await shot(page, testInfo, 'codice')
   await page.getByRole('button', { name: 'Crea famiglia' }).tap()
 
   await expect(title(page)).toHaveText('Famiglia')
+  // Back does not lead to the form again.
+  await page.goBack()
+  await expect(title(page)).toHaveText('Oggi')
+  await page.goto('/famiglia')
   // The cookie survives a reload, on http://localhost too.
   await page.reload()
   await page.getByRole('button', { name: 'Aggiungi persona' }).tap()
@@ -103,7 +117,8 @@ test('come back with a pasted re-join link and log out the other phone', async (
   await phone.getByRole('button', { name: 'Esci da questo telefono' }).tap()
   await shot(phone, testInfo, 'esci-conferma')
   await phone.getByRole('button', { name: 'Sì, esci' }).tap()
-  await phone.getByRole('button', { name: 'Nessuno riesce più a entrare?' }).tap()
+  await phone.getByRole('button', { name: 'Rientra con la tua email' }).tap()
+  await phone.getByRole('button', { name: 'Ho un codice di recupero' }).tap()
   await phone.getByLabel('Codice di recupero').fill(process.env.RECOVERY_SECRET!)
   await shot(phone, testInfo, 'recupero')
   await phone.getByRole('button', { name: 'Continua' }).tap()
@@ -114,6 +129,54 @@ test('come back with a pasted re-join link and log out the other phone', async (
   await phone.getByRole('button', { name: 'Entra come Marta' }).tap()
   await expect(title(phone)).toHaveText('Oggi')
   await other.close()
+})
+
+test('the creator comes back with a code sent to the same email', async ({ page, browser }, testInfo) => {
+  const email = newEmail()
+  await signIn(page, { email })
+  await signIn(page, { email, family: 'Nonni e zii' })
+
+  const other = await browser.newContext(testInfo.project.use)
+  await useOwnAddress(other)
+  const phone = await other.newPage()
+  const problems = watchProblems(phone)
+  await phone.goto('/')
+  await phone.getByRole('button', { name: 'Rientra con la tua email' }).tap()
+  await shot(phone, testInfo, 'rientra')
+  await phone.getByLabel('La tua email').fill(email.toUpperCase())
+  await phone.getByRole('button', { name: 'Mandami il codice' }).tap()
+  // Before that the code has not left.
+  await expect(title(phone)).toHaveText('Il tuo codice')
+  await phone.getByLabel('Codice di 6 cifre').fill(await readCode(phone, email))
+  await phone.getByLabel('Disconnetti gli altri miei telefoni').check()
+  await shot(phone, testInfo, 'rientra-codice')
+  await phone.getByRole('button', { name: 'Rientra' }).tap()
+  await phone.getByRole('button', { name: 'Nonni e zii' }).tap()
+  await shot(phone, testInfo, 'rientra-quale-famiglia')
+  await phone.getByRole('button', { name: 'Rientra' }).tap()
+  await expect(title(phone)).toHaveText('Oggi')
+  await phone.getByRole('link', { name: 'La tua famiglia' }).tap()
+  await expect(phone.getByRole('heading', { name: 'Nonni e zii' })).toBeVisible()
+  problems.expectNone()
+
+  // The phone that was in that family is out.
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Ho un invito' })).toBeVisible()
+  await other.close()
+})
+
+test('an email without a family is told only after its code', async ({ page }, testInfo) => {
+  await useOwnAddress(page.context())
+  const email = newEmail()
+  await page.goto('/recupero')
+  await page.getByLabel('La tua email').fill(email)
+  await page.getByRole('button', { name: 'Mandami il codice' }).tap()
+  // Before that the code has not left.
+  await expect(title(page)).toHaveText('Il tuo codice')
+  await page.getByLabel('Codice di 6 cifre').fill(await readCode(page, email))
+  await page.getByRole('button', { name: 'Rientra' }).tap()
+  await expect(page.getByRole('heading', { name: 'Con questa email non c’è nessuna famiglia' })).toBeVisible()
+  await shot(page, testInfo, 'rientra-nessuna-famiglia')
 })
 
 test('a missing connection is explained', async ({ page }, testInfo) => {
@@ -137,7 +200,13 @@ test('a connected phone opens without a connection', async ({ page }) => {
 
 test('the public screens fit a 320px phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
-  for (const path of ['/', '/crea-famiglia', '/entra', '/recupero']) {
+  for (const path of ['/', '/crea-famiglia', '/entra', '/recupero', '/recupero/installazione', '/recupero/codice']) {
+    if (path === '/recupero/codice') {
+      await page.evaluate(() => {
+        const email = 'un.indirizzo.piuttosto.lungo.di.famiglia@example.com'
+        localStorage.setItem('kinnook.code', JSON.stringify({ purpose: 'recover', email, sentAt: Date.now() }))
+      })
+    }
     await page.goto(path)
     const button = page.locator('.primary')
     await expect(button).toBeVisible()
