@@ -32,7 +32,9 @@ function Shell() {
   // The browser and the Android status bar follow the section color, which only tokens.css defines.
   const root = useRef<HTMLDivElement>(null)
   const isPublic = first === 'entra' || first === 'recupero'
-  const withTabs = !isPublic && (session.status === 'in' || session.status === 'loading')
+  // The QR code to show to somebody has the whole screen (ShareApp).
+  const fullScreen = first === 'famiglia' && segments.join('/') === 'condividi'
+  const withTabs = !isPublic && !fullScreen && (session.status === 'in' || session.status === 'loading')
   const id = (withTabs && section?.id) || 'today'
   useEffect(() => {
     const color = getComputedStyle(root.current!).getPropertyValue('--section')

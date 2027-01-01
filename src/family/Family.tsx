@@ -4,11 +4,12 @@ import { useMe } from '../app/session.tsx'
 import { readInviteToken } from '../lib/invite.ts'
 import { MemberPage } from './MemberPage.tsx'
 import { Members } from './Members.tsx'
+import { ShareApp } from './ShareApp.tsx'
 import { ShareLink } from './ShareLink.tsx'
 
 /**
- * Pages under /famiglia: the members, `/<id>` for one of them, and the fresh links at `/invito#<token>` and
- * `/<id>/link#<token>`.
+ * Pages under /famiglia: the members, `/<id>` for one of them, the fresh links at `/invito#<token>` and
+ * `/<id>/link#<token>`, and `/condividi` to share the app itself.
  */
 export function Family({ segments }: { segments: string[] }) {
   const { members } = useMe()
@@ -17,6 +18,8 @@ export function Family({ segments }: { segments: string[] }) {
 
   if (first === undefined) return <Members />
   if (first === 'invito' && second === undefined && token) return <ShareLink token={token} back="/famiglia" />
+
+  if (first === 'condividi' && second === undefined) return <ShareApp />
 
   const member = members.find(({ id, removed }) => id === first && !removed)
   if (member && second === undefined) return <MemberPage key={member.id} member={member} />

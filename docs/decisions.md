@@ -25,3 +25,11 @@ Delegated by the owner; see docs/architecture.md. Supabase free rejected: pauses
 ## Design
 Three drafts: https://claude.ai/artifact/M4v4t2VbTNwTLrKZdd5bM8 — A plus B was picked by delegation, then rejected by the owner as too generic; then the owner picked H (card folders), see ../DESIGN.md.
 No real competitor screenshots: the session's network blocks the Play Store image host.
+
+## Sharing the app (#11, 2026-12-29)
+- Option B of the mockups picked by the owner: a row on the family page opens a full-screen QR code, with "Condividi" (share
+  sheet of the phone) and "Copia link". No card after completions.
+- It shares the app, not an invite: the link is the address the app is open on (`window.location.origin`), without token, id
+  or name. The preview therefore shares the preview. Kinnook has no native build, so no fixed address is needed.
+- The code is made on the phone with `qrcode-generator` 2.0.4 (MIT, no dependencies), so it works offline too. `jsqr`
+  (Apache-2.0, development only) reads it back in the tests.

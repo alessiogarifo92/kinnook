@@ -6,7 +6,9 @@ import { Link, navigate } from '../app/router.tsx'
 import { useMe, useSession } from '../app/session.tsx'
 import { useAction } from '../app/useAction.ts'
 import { api } from '../lib/api.ts'
+import { appLink } from '../lib/app-link.ts'
 import { useUnsentChanges } from '../sections/shopping/ShoppingProvider.tsx'
+import { QrCode } from './QrCode.tsx'
 
 export function Members() {
   const { family, member: self, members } = useMe()
@@ -84,6 +86,14 @@ export function Members() {
         </PrimaryButton>
       }
     >
+      <Link className="share-row" href="/famiglia/condividi">
+        <QrCode text={appLink()} />
+        <span className="row-label">
+          <strong>Condividi Kinnook</strong>
+          <small>Codice QR o link</small>
+        </span>
+        <ForwardIcon />
+      </Link>
       <h2>{family.name}</h2>
       <ul className="rows">
         {members

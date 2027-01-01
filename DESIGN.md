@@ -9,6 +9,10 @@ paper sheet with scrolling content; one labelled primary button at the bottom of
 Oggi, Agenda, Spesa, Conti, Ricette (icon + label, active one on paper color). Respect safe areas; the
 page never scrolls under the tab bar. Sub-pages keep their section color and add a back control in the tab.
 
+One exception: the QR code to show to somebody (Famiglia, "Condividi Kinnook") has the whole screen, section color, without
+folder tab and tab bar: close at the top left, then name, code, address, and the actions at the bottom. The code is ink on
+white (`#FFFFFF`, not paper) with a light border of 4 modules, at least 180px wide.
+
 ## Tokens
 - Sections: Oggi `#33415C`, Agenda `#0B6E69`, Spesa `#3F6B1F`, Conti `#7A2E6E`, Ricette `#A63D1F`.
 - Paper `#FFFDF8`, ink `#1C1C1C`, divider `#D9D4C6`, field border `#B9B3A3`, muted text `#55524A`.
